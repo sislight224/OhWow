@@ -2,11 +2,12 @@
 // globe, Rose and Ivy chime in from outside, and the player answers with quick replies or by typing.
 
 import { BR, Cell, H, W } from '../core/constants';
-import type { Sim, SimEvent, Vec } from '../core/types';
+import { SMASH_WARN } from '../core/sim';
+import type { DeathCause, Sim, SimEvent, Vec } from '../core/types';
 import * as audio from './audio';
 import { $ } from './dom';
 import {
-  AMBIENT, CHIPS, CONTEXT_REPLIES, DONE_CHIPS, friendship, GUIDE_REPLIES, GUIDES, JOKES, LEVEL_OPENERS, MEET, REPLIES,
+  AMBIENT, CHIPS, CONTEXT_REPLIES, DONE_CHIPS, friendship, GUIDE_REPLIES, GUIDES, JOKES, LEVEL_OPENERS, LOST_CHIPS, LOST_LINES, MEET, REPLIES,
   understand, WARMTH, type Chip, type Context, type Intent, type Line, type Speaker,
 } from './lines';
 import type { Mood, Renderer } from './render';
@@ -49,6 +50,9 @@ const TYPE_SPEED = 40;
 
 interface Pending { t: number; run: () => void }
 
+const MOODS: readonly Mood[] = ['smile', 'happy', 'love', 'wow', 'ouch', 'dizzy', 'sleepy', 'scared'];
+const asMood = (m: string | undefined): Mood => (MOODS as readonly string[]).includes(m ?? '') ? m as Mood : 'happy';
+
 export class Chat {
   /** Glimmer's face and mouth, read by the renderer. */
   mood: Mood = 'smile';
@@ -89,7 +93,7 @@ export class Chat {
   private buriedT = 0;
   private scanT = 0;
   private startAge = 0;
-  private flags = { close: false, slow: false };
+  private flags = { close: false, slow: false, hurry: false };
   private awaitingName = false;
   private visible = false;
   private seenLevels = new Set<number>();
@@ -123,11 +127,11 @@ export class Chat {
 
   // ---------- level flow ----------
 
-  startLevel(i: number, guideLines: readonly string[] | undefined, retry: boolean): void {
+  startLevel(i: number, guideLines: readonly string[] | undefined, retry: boolean, own?: { text: string; mood?: string }): void {
     this.pending = [];
     this.cds = {};
     this.ambientCd = 0;
-    this.flags = { close: false, slow: false };
+    this.flags = { close: false, slow: false, hurry: false };
     this.lastInput = 0;
     this.buriedT = 0;
     this.startAge = 0;
@@ -145,7 +149,7 @@ export class Chat {
       });
     } else if (!this.mem.quiet) {
       const opener = retry ? this.pick(AMBIENT['retry']!, 'retry')
-        : !this.seenLevels.has(i) ? LEVEL_OPENERS[i] ?? this.pick(AMBIENT['start']!, 'start')
+        : !this.seenLevels.has(i) ? LEVEL_OPENERS[i] ?? (own ? { text: own.text, mood: asMood(own.mood) } : this.pick(AMBIENT['start']!, 'start'))
         : this.pick(AMBIENT['start']!, 'start');
       this.after(1.1, () => this.speak(opener));
     }
@@ -183,10 +187,21 @@ export class Chat {
         this.ambient('open', 1, 0, true);
         this.guideMaybe('open', 0.5);
         break;
-      case 'die':
+      case 'die': {
+        if (e.lives <= 0) break; // The run is over: Glimmer speaks on the card instead.
+        const key = e.cause === 'holly' ? 'pop' : e.cause;
         this.setContext('pop');
-        this.ambient('pop', 1, 0, true);
-        this.guideMaybe('pop', 0.45);
+        this.ambient(key, 1, 0, true);
+        if (e.lives === 1) {
+          this.after(2.6, () => this.ambient('lastLife', 1, 0, true));
+          this.guideMaybe('lastLife', 0.7, 4.2);
+        } else this.guideMaybe(key, 0.45);
+        break;
+      }
+      case 'lost':
+        this.pending = [];
+        this.hideBubble();
+        this.closeTalk();
         break;
       case 'respawn': this.ambient('respawn', 0.5, 0); break;
       case 'bump':
@@ -280,6 +295,24 @@ export class Chat {
         audio.sfx('send');
         this.warm(c.intent);
         say.textContent = this.fill(this.pick(REPLIES[c.intent], 'done-' + c.intent).text);
+        b.remove();
+      });
+      chips.appendChild(b);
+    }
+  }
+
+  /** Glimmer's word on the card after a run is lost, with a couple of replies. */
+  lost(cause: DeathCause): void {
+    const say = $('lostSay'), chips = $('lostChips');
+    say.textContent = this.fill(this.pick(LOST_LINES[cause], 'lost-' + cause));
+    chips.innerHTML = '';
+    for (const c of LOST_CHIPS) {
+      const b = document.createElement('button');
+      b.className = 'chip'; b.type = 'button'; b.textContent = c.say;
+      b.addEventListener('click', () => {
+        audio.sfx('send');
+        this.warm(c.intent);
+        say.textContent = this.fill(this.pick(REPLIES[c.intent], 'lost-' + c.intent).text);
         b.remove();
       });
       chips.appendChild(b);
@@ -504,7 +537,19 @@ export class Chat {
       this.cds['stuck'] = 15;
     }
     if (holly && speed > 20 && this.ambient('danger', 0.6, 14)) this.setContext('danger');
-    if (speed > 115) this.ambient('fast', 0.5, 15);
+    if (speed > SMASH_WARN) this.ambient('fast', 0.6, 12);
+    // Packed in snow for a while: Glimmer will freeze unless the player shakes it out.
+    if (S.buried > 3 && (this.cds['freezing'] ?? 0) <= 0) {
+      this.cds['freezing'] = 10;
+      this.setContext('stuck');
+      this.ambient('freezing', 1, 0, true);
+    }
+    if (!this.flags.hurry && S.limit && S.limit - S.time < 30) {
+      this.flags.hurry = true;
+      this.setContext('slow');
+      this.ambient('hurry', 1, 0, true);
+      this.guideMaybe('hurry', 0.6, 2);
+    }
     if (this.lastInput > 10 && speed < 4 && (this.cds['idle'] ?? 0) <= 0) {
       this.ambient('idle', 1, 30);
       this.cds['idle'] = 30;

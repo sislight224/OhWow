@@ -4,6 +4,115 @@
   var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
   var __publicField = (obj, key, value) => __defNormalProp(obj, typeof key !== "symbol" ? key + "" : key, value);
 
+  // src/game/effects.ts
+  var reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  function sparkle(g, x, y, r) {
+    g.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, d = i % 2 ? r * 0.25 : r;
+      g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    }
+    g.closePath();
+    g.fill();
+  }
+  var Trail = class {
+    constructor() {
+      __publicField(this, "points", []);
+    }
+    add(x, y, time) {
+      if (reduced.matches) return;
+      const last2 = this.points[this.points.length - 1];
+      if (last2 && time - last2.time < 8e-3) return;
+      this.points.push({ x, y, time });
+      if (this.points.length > 48) this.points.shift();
+    }
+    draw(g, now, width) {
+      while (this.points.length && now - this.points[0].time > 0.42) this.points.shift();
+      g.save();
+      g.lineCap = "round";
+      g.globalCompositeOperation = "lighter";
+      for (let i = 1; i < this.points.length; i++) {
+        const a = this.points[i - 1], b = this.points[i];
+        const age = (now - b.time) / 0.42, fade = 1 - age;
+        const speed = Math.min(1, Math.hypot(b.x - a.x, b.y - a.y) / width * 3);
+        if (speed < 0.04 || b.time - a.time > 0.08) continue;
+        g.beginPath();
+        g.moveTo(a.x, a.y);
+        g.lineTo(b.x, b.y);
+        g.strokeStyle = "#55dbff";
+        g.globalAlpha = speed * fade * 0.27;
+        g.lineWidth = width * fade;
+        g.stroke();
+        g.strokeStyle = "#ffe6a1";
+        g.globalAlpha = speed * fade * 0.78;
+        g.lineWidth *= 0.32;
+        g.stroke();
+        const seed = Math.floor(b.time * 1e3);
+        if (seed % 3 === 0) {
+          g.fillStyle = seed % 2 ? "#fff5ac" : "#99eeff";
+          sparkle(g, b.x + Math.sin(seed) * age * width * 2, b.y + Math.cos(seed) * age * width * 2, width * 0.48 * fade);
+        }
+      }
+      g.restore();
+    }
+  };
+  var ballTrail = new Trail();
+  var pointer = new Trail();
+  var lobby = document.createElement("canvas");
+  lobby.style.cssText = "position:absolute;inset:0;pointer-events:none;z-index:1";
+  lobby.setAttribute("aria-hidden", "true");
+  var menu = document.getElementById("oMenu");
+  menu.append(lobby);
+  menu.addEventListener("pointermove", (e) => pointer.add(e.clientX, e.clientY, performance.now() / 1e3));
+  function atmosphere(g, w, h, t, menuMode) {
+    if (menuMode) {
+      if (lobby.width !== w || lobby.height !== h) {
+        lobby.width = w;
+        lobby.height = h;
+      }
+      g = lobby.getContext("2d");
+      g.clearRect(0, 0, w, h);
+    }
+    if (reduced.matches) return;
+    g.save();
+    const count = Math.min(150, Math.ceil(w * h / 8500));
+    for (let i = 0; i < count; i++) {
+      const z = i * 0.618034 % 1;
+      const x = z * w + 22 * Math.sin(t * 0.65 + i);
+      const y = (i * 173.71 + t * (12 + 32 * (i % 7) / 7)) % (h + 16) - 8;
+      const light = i % 5 === 0;
+      g.globalAlpha = (0.45 + 0.28 * Math.sin(i + t * 2)) * (menuMode ? 0.62 : 1);
+      g.fillStyle = light ? "#ffe39b" : "#e3faff";
+      if (light) sparkle(g, x, y, 3 + i % 4);
+      else {
+        g.beginPath();
+        g.arc(x, y, 0.7 + i % 4 * 0.45, 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+    if (menuMode) {
+      for (let k = 0; k < 2; k++) {
+        const phase = (t + k * 4) % 8;
+        if (phase > 2.2) continue;
+        const x = w * (phase * 0.67 - 0.2), y = h * (k ? 0.94 : 0.06) + 12 * Math.sin(phase * 4);
+        const glow = g.createLinearGradient(x - 135, y, x, y);
+        glow.addColorStop(0, "#ffd77800");
+        glow.addColorStop(1, "#ffedb0");
+        g.globalAlpha = 0.76;
+        g.fillStyle = glow;
+        g.beginPath();
+        g.moveTo(x - 135, y + 7);
+        g.lineTo(x, y - 2);
+        g.lineTo(x, y + 2);
+        g.fill();
+        g.fillStyle = "#fff8cd";
+        sparkle(g, x, y, 10);
+      }
+      pointer.draw(g, performance.now() / 1e3, 7);
+    }
+    g.restore();
+  }
+
   // src/core/constants.ts
   var W = 128;
   var H = 128;
@@ -32,6 +141,10 @@
   var G = 165;
   var MAXV = 150;
   var GBREAK = 55;
+  var LIVES = 3;
+  var SMASH = 146;
+  var SMASH_WARN = 112;
+  var FREEZE_TIME = 7;
   var { EMPTY, SNOW, WALL, ICE, CANDY, HOLLY, GINGER, GLASS, BALL } = Cell;
   var MAP_CELLS = { "#": WALL, "*": SNOW, I: ICE, B: CANDY, H: HOLLY, G: GINGER };
   function rng(seed) {
@@ -74,7 +187,11 @@
       def: null,
       start: { x: 64, y: 20 },
       pops: 0,
-      respawnT: 0
+      respawnT: 0,
+      lives: LIVES,
+      limit: 0,
+      buried: 0,
+      lostCause: null
     };
     let stamp = 1;
     function load(def, seed = 1) {
@@ -150,6 +267,10 @@
       S.frame = 0;
       S.pops = 0;
       S.respawnT = 0;
+      S.lives = LIVES;
+      S.limit = def.limit ?? 0;
+      S.buried = 0;
+      S.lostCause = null;
     }
     function markBall(on) {
       const b = S.ball;
@@ -330,7 +451,7 @@
               pen = 0.6;
             } else pen = BR - d;
             const ux = dx / d, uy = dy / d;
-            if (t === HOLLY && pen > 0.25) holly = true;
+            if (t === HOLLY && pen > 0.04) holly = true;
             b.x += ux * pen;
             b.y += uy * pen;
             ax += ux * pen;
@@ -350,7 +471,7 @@
       }
       if (!types) return 0;
       if (holly) {
-        die();
+        die("holly");
         return types;
       }
       const L2 = Math.hypot(ax, ay);
@@ -368,6 +489,10 @@
           }
         }
         const candy = (types & 1 << CANDY) !== 0;
+        if (impact > SMASH && !candy && !(types & 1 << SNOW)) {
+          die("smash");
+          return types;
+        }
         const e = candy ? 1 : 0.22;
         b.vx -= (1 + e) * vn * nx;
         b.vy -= (1 + e) * vn * ny;
@@ -387,13 +512,38 @@
       b.ny = ny;
       return types;
     }
-    function die() {
+    function die(cause) {
       const b = S.ball;
       if (S.status !== "play" || !b.alive) return;
       b.alive = false;
-      S.respawnT = 1.1;
       S.pops++;
-      emit({ type: "die", x: b.x, y: b.y });
+      S.lives--;
+      S.buried = 0;
+      emit({ type: "die", x: b.x, y: b.y, cause, lives: S.lives });
+      if (S.lives <= 0) lose(cause);
+      else S.respawnT = 1.1;
+    }
+    function lose(cause) {
+      if (S.status !== "play") return;
+      S.status = "lost";
+      S.lostCause = cause;
+      S.respawnT = 0;
+      emit({ type: "lost", cause });
+    }
+    function checkBuried(b, dt) {
+      const cx = Math.round(b.x), cy = Math.round(b.y), r0 = (BR + 0.6) ** 2, r1 = (BR + 2.6) ** 2;
+      let ring2 = 0, snow = 0, solid = 0;
+      for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+        const d2 = dx * dx + dy * dy, x = cx + dx, y = cy + dy;
+        if (d2 < r0 || d2 > r1 || x < 0 || y < 0 || x >= W || y >= H) continue;
+        ring2++;
+        const t = cells[y * W + x];
+        if (t === SNOW) snow++;
+        else if (t !== EMPTY && t !== BALL) solid++;
+      }
+      const packed = ring2 > 0 && (snow + solid) / ring2 > 0.9 && snow / ring2 > 0.4 && Math.hypot(b.vx, b.vy) < 12;
+      S.buried = packed ? S.buried + dt : Math.max(0, S.buried - dt * 2);
+      if (S.buried >= FREEZE_TIME) die("frozen");
     }
     function respawn() {
       const b = S.ball, st = S.start;
@@ -403,6 +553,7 @@
       b.vy = 0;
       b.spinRate = 0;
       b.alive = true;
+      S.buried = 0;
       for (let y = Math.floor(st.y - 6); y <= st.y + 6; y++) for (let x = Math.floor(st.x - 6); x <= st.x + 6; x++) {
         if (x < 0 || y < 0 || x >= W || y >= H) continue;
         const i = y * W + x;
@@ -442,6 +593,8 @@
       }
       b.ground = touched;
       if (!touched) b.spinRate *= 0.995;
+      checkBuried(b, dt);
+      if (!b.alive) return;
       for (const st of S.stars) {
         if (!st.taken && Math.hypot(st.x - b.x, st.y - b.y) < BR + 3.2) {
           st.taken = true;
@@ -460,7 +613,10 @@
     }
     function step(dt) {
       S.frame++;
-      if (S.status === "play") S.time += dt;
+      if (S.status === "play") {
+        S.time += dt;
+        if (S.limit && S.time >= S.limit) lose("time");
+      }
       S.charge = Math.min(2, S.charge + dt / 2.5);
       S.snowMoved = stepSand();
       stepFlakes(dt);
@@ -475,9 +631,1137 @@
     return { S, cells, shade, load, step, shake, gravityOctant };
   }
 
-  // src/levels.ts
+  // src/chapters/kit.ts
   var { EMPTY: EMPTY2, SNOW: SNOW2, WALL: WALL2, ICE: ICE2, CANDY: CANDY2, HOLLY: HOLLY2, GINGER: GINGER2 } = Cell;
-  var LEVELS = [
+  function ring(a, r0, r1, t, ...gaps) {
+    a.polar(r0, r1, 0, 360, t);
+    for (const [g0, g1] of gaps) a.polar(r0, r1, g0, g1, EMPTY2);
+  }
+  function disc(a, x, y, r, t) {
+    for (let yy = Math.floor(y - r); yy <= y + r; yy++) {
+      for (let xx = Math.floor(x - r); xx <= x + r; xx++) {
+        if ((xx + 0.5 - x) ** 2 + (yy + 0.5 - y) ** 2 < r * r) a.set(xx, yy, t);
+      }
+    }
+  }
+  function line(a, x0, y0, x1, y1, w, t) {
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2);
+    for (let k = 0; k <= n; k++) disc(a, x0 + (x1 - x0) * k / n, y0 + (y1 - y0) * k / n, w / 2, t);
+  }
+  function starRing(a, n, r, offset = 0) {
+    for (let k = 0; k < n; k++) a.starAt(offset + k * 360 / n, r);
+  }
+  function tree(a, cx, top, h, t, trunk = t) {
+    for (let y = 0; y < h; y++) {
+      const half = 1 + y * 0.55;
+      a.rect(Math.round(cx - half), top + y, Math.round(cx + half), top + y + 1, t);
+    }
+    a.rect(cx - 2, top + h, cx + 2, top + h + 5, trunk);
+  }
+  function house(a, x, y, w, h, t, roof, door = true) {
+    a.rect(x, y, x + w, y + 3, t);
+    a.rect(x, y + h - 3, x + w, y + h, t);
+    a.rect(x, y, x + 3, y + h, t);
+    a.rect(x + w - 3, y, x + w, y + h, t);
+    if (door) a.rect(x + w / 2 - 5, y + h - 3, x + w / 2 + 5, y + h, EMPTY2);
+    for (let k = 0; k < w / 2; k++) {
+      const ry = y - 1 - Math.floor(k * 0.6);
+      a.rect(x + k, ry, x + w - k, ry + 1, roof);
+    }
+  }
+
+  // src/chapters/candy.ts
+  var CANDY_WORKSHOP = [
+    {
+      name: "Peppermint Pinball",
+      par: 40,
+      hint: "Welcome to the Candy Workshop! Every peppermint is a bumper. Bounce between them to reach the stars.",
+      talk: {
+        rose: "Ding ding ding! High score!",
+        ivy: "The peppermints bounce you hard. Small turns.",
+        glimmer: "Pinball! I'm the ball! I'm always the ball.",
+        mood: "happy"
+      },
+      build(a) {
+        for (const [x, y] of [[44, 40], [84, 40], [64, 56], [36, 72], [92, 72], [64, 88], [48, 104], [80, 104]]) disc(a, x, y, 4, CANDY2);
+        a.start(64, 20);
+        a.star(64, 36);
+        a.star(40, 56);
+        a.star(88, 56);
+        a.star(64, 72);
+        a.star(30, 94);
+        a.star(98, 94);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Ice Rink",
+      par: 45,
+      hint: "The rink wall is ice with four gaps. Slide round the inside for three stars, then out for the rest.",
+      talk: {
+        rose: "Twirl, Glimmer! Twirl!",
+        ivy: "Four gaps in the rink. Line up before you slide.",
+        glimmer: "Round and round and round... I'm getting dizzy already.",
+        mood: "dizzy"
+      },
+      build(a) {
+        a.polar(46, 62, 60, 120, SNOW2);
+        ring(a, 38, 42, ICE2, [37, 53], [127, 143], [217, 233], [307, 323]);
+        a.rect(40, 74, 88, 78, ICE2);
+        a.start(64, 30);
+        a.star(52, 66);
+        a.star(76, 66);
+        a.star(64, 48);
+        a.starAt(0, 52);
+        a.starAt(180, 52);
+        a.starAt(90, 52);
+        a.exitAt(-90, 54);
+      }
+    },
+    {
+      name: "Sugar Slide",
+      par: 60,
+      hint: "Icy slides zigzag down to a soft snowdrift. Glimmer picks up speed fast on ice: watch for the red glow!",
+      talk: {
+        rose: "Whee! Can I go next?",
+        ivy: "Ice is fast. Watch for the bounce at the bottom.",
+        glimmer: "A sugar slide! The sweetest way down.",
+        mood: "happy"
+      },
+      build(a) {
+        line(a, 10, 34, 90, 50, 4, ICE2);
+        line(a, 122, 62, 38, 78, 4, WALL2);
+        line(a, 10, 90, 90, 104, 4, ICE2);
+        disc(a, 112, 48, 3, CANDY2);
+        a.polar(50, 62, 60, 120, SNOW2);
+        a.start(30, 26);
+        a.star(64, 24);
+        a.star(100, 40);
+        a.star(24, 80);
+        a.star(100, 96);
+        a.star(44, 112);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Lollipop Grove",
+      par: 65,
+      hint: "Lollipops on tall sticks. Their round tops are bouncy: land gently to grab the stars above them.",
+      talk: {
+        rose: "A whole grove of lollipops!",
+        ivy: "The tops are candy. They will bounce you off.",
+        glimmer: "Lollipops taller than me! This is the best workshop ever.",
+        mood: "love"
+      },
+      build(a) {
+        a.rect(22, 20, 42, 26, SNOW2);
+        a.rect(86, 20, 106, 26, SNOW2);
+        for (const [x, y] of [[36, 72], [64, 58], [92, 72]]) {
+          a.rect(x - 1, y + 7, x + 1, 128, WALL2);
+          disc(a, x, y, 7, CANDY2);
+        }
+        a.start(64, 22);
+        a.star(36, 58);
+        a.star(64, 44);
+        a.star(92, 58);
+        a.star(50, 98);
+        a.star(78, 98);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Toy Conveyor",
+      par: 50,
+      hint: "Icy shelves, like conveyor belts, each ending in a candy cap that throws you back. Stars wait at the far ends.",
+      talk: {
+        rose: "Toys coming down the line!",
+        ivy: "The candy caps bounce you back the way you came.",
+        glimmer: "Am I a toy now? I feel like a very shiny toy.",
+        mood: "wow"
+      },
+      build(a) {
+        a.rect(20, 36, 84, 40, ICE2);
+        a.rect(84, 30, 88, 40, CANDY2);
+        a.rect(44, 60, 108, 64, ICE2);
+        a.rect(40, 54, 44, 64, CANDY2);
+        a.rect(20, 84, 84, 88, ICE2);
+        a.rect(84, 78, 88, 88, CANDY2);
+        a.start(50, 24);
+        a.star(28, 30);
+        a.star(108, 28);
+        a.star(100, 54);
+        a.star(28, 78);
+        a.star(64, 108);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Bouncy Castle",
+      par: 30,
+      hint: "The whole rim is candy: every touch of the glass bounces you back in. The wreath is on the castle roof.",
+      talk: {
+        rose: "Shoes off for the bouncy castle!",
+        ivy: "The edge bounces. Small turns keep you in control.",
+        glimmer: "Boing! Boing! I could do this all day!",
+        mood: "happy"
+      },
+      build(a) {
+        ring(a, 57, 63, CANDY2);
+        a.rect(48, 60, 80, 92, WALL2);
+        a.rect(44, 48, 52, 60, WALL2);
+        a.rect(76, 48, 84, 60, WALL2);
+        a.start(64, 24);
+        starRing(a, 6, 49, 0);
+        a.exit(64, 53);
+      }
+    },
+    {
+      name: "Gumdrop Hills",
+      par: 55,
+      hint: "Three snowy hills with gumdrops on top. Stars are buried inside the hills.",
+      talk: {
+        rose: "Gumdrops! Save me a green one.",
+        ivy: "Dig into each hill. Shake if Glimmer gets stuck.",
+        glimmer: "Snow hills AND sweets? Someone here knows me well.",
+        mood: "love"
+      },
+      build(a) {
+        disc(a, 34, 100, 20, SNOW2);
+        disc(a, 94, 100, 20, SNOW2);
+        disc(a, 64, 112, 18, SNOW2);
+        disc(a, 34, 76, 4, CANDY2);
+        disc(a, 94, 76, 4, CANDY2);
+        a.start(64, 30);
+        a.star(34, 100);
+        a.star(94, 100);
+        a.star(64, 110);
+        a.star(64, 60);
+        a.star(20, 60);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Ribbon Stripes",
+      par: 45,
+      hint: "Three rows of ribbon with gaps just wide enough for Glimmer. Find the gaps to drop through.",
+      talk: {
+        rose: "Like a parcel all tied up!",
+        ivy: "The gaps are narrow. Line up, then drop.",
+        glimmer: "Ribbons! I am basically a present now.",
+        mood: "happy"
+      },
+      build(a) {
+        a.rect(30, 20, 98, 30, SNOW2);
+        for (const [y, x0] of [[36, 2], [60, 11], [84, 2]]) {
+          for (let x = x0, k = 0; x < 128; x += 18, k++) a.rect(x, y, x + 10, y + 4, k % 2 ? ICE2 : WALL2);
+        }
+        a.start(64, 14);
+        a.star(24, 48);
+        a.star(100, 48);
+        a.star(64, 72);
+        a.star(30, 96);
+        a.star(98, 96);
+        a.star(40, 24);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Nutcracker March",
+      par: 55,
+      hint: "Four nutcracker soldiers stand guard with candy hats. Stars hide between them under the snow.",
+      talk: {
+        rose: "Left, right, left! Look at them march.",
+        ivy: "The hats are bouncy. You can pass under the soldiers too.",
+        glimmer: "Ten-hut! Glimmer reporting for duty!",
+        mood: "happy"
+      },
+      build(a) {
+        a.rect(20, 24, 108, 32, SNOW2);
+        for (const x of [28, 50, 72, 94]) {
+          a.rect(x, 56, x + 6, 100, WALL2);
+          a.rect(x - 1, 48, x + 7, 56, CANDY2);
+        }
+        a.start(40, 16);
+        a.star(42, 78);
+        a.star(64, 78);
+        a.star(86, 78);
+        a.star(64, 36);
+        a.star(64, 110);
+        a.exitAt(180, 56);
+      }
+    },
+    {
+      name: "Workshop Floor",
+      par: 55,
+      hint: "The end of the workshop: ice, candy, snow, holly and a gingerbread box with a star inside. Smash in!",
+      talk: {
+        rose: "The whole workshop at once!",
+        ivy: "The star in the box: hit it hard to break in.",
+        glimmer: "This is where all the toys get made! Including... me?",
+        mood: "wow"
+      },
+      build(a) {
+        a.rect(78, 60, 98, 69, SNOW2);
+        a.rect(14, 44, 70, 48, ICE2);
+        a.rect(70, 40, 74, 48, CANDY2);
+        a.rect(58, 72, 116, 76, WALL2);
+        a.rect(80, 69, 96, 72, HOLLY2);
+        a.rect(24, 84, 48, 88, GINGER2);
+        a.rect(24, 84, 27, 104, GINGER2);
+        a.rect(45, 84, 48, 104, GINGER2);
+        a.rect(24, 101, 48, 104, GINGER2);
+        disc(a, 64, 100, 4, CANDY2);
+        a.start(50, 30);
+        a.star(36, 94);
+        a.star(88, 64);
+        a.star(24, 36);
+        a.star(104, 84);
+        a.star(64, 22);
+        a.exitAt(90, 56);
+      }
+    }
+  ];
+
+  // src/chapters/ginger.ts
+  var GINGER_TOWN = [
+    {
+      name: "Cookie Jar",
+      par: 65,
+      hint: "Welcome to Gingerbread Town! Three stars are in the cookie jar. Drop on the gingerbread lid hard to break in.",
+      talk: {
+        rose: "Hands out of the cookie jar! Well... baubles out.",
+        ivy: "Hit the lid hard and it crumbles.",
+        glimmer: "Cookies! I can not eat them, but I can smash them.",
+        mood: "happy"
+      },
+      build(a) {
+        a.rect(40, 56, 44, 100, WALL2);
+        a.rect(84, 56, 88, 100, WALL2);
+        a.rect(40, 96, 88, 100, WALL2);
+        a.rect(44, 56, 84, 60, GINGER2);
+        a.start(64, 46);
+        a.star(50, 90);
+        a.star(64, 90);
+        a.star(78, 90);
+        a.starAt(0, 54);
+        a.starAt(-90, 54);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Crumb Trail",
+      par: 55,
+      hint: "Three gingerbread walls split the globe. Build up speed across each room and crash through.",
+      talk: {
+        rose: "Follow the crumbs!",
+        ivy: "Turn the globe on its side to get a long run up.",
+        glimmer: "Crash through walls? This is my kind of town.",
+        mood: "wow"
+      },
+      build(a) {
+        for (const x of [40, 62, 84]) a.rect(x, 0, x + 4, 128, GINGER2);
+        a.start(24, 44);
+        a.star(22, 76);
+        a.star(53, 84);
+        a.star(53, 40);
+        a.star(75, 112);
+        a.star(104, 64);
+        a.exitAt(0, 56);
+      }
+    },
+    {
+      name: "Gingerbread Houses",
+      par: 55,
+      hint: "A star in every house. The doors are in the floors, or you can make a door of your own.",
+      talk: {
+        rose: "Knock knock! Is anybody home?",
+        ivy: "Doors are underneath. Or just break a wall.",
+        glimmer: "Little houses! Do the people inside have tiny baubles too?",
+        mood: "love"
+      },
+      build(a) {
+        a.rect(16, 40, 44, 50, SNOW2);
+        a.rect(84, 40, 112, 50, SNOW2);
+        house(a, 16, 62, 28, 24, GINGER2, GINGER2);
+        house(a, 50, 76, 28, 24, GINGER2, GINGER2);
+        house(a, 84, 62, 28, 24, GINGER2, GINGER2);
+        a.start(64, 24);
+        a.star(30, 74);
+        a.star(64, 88);
+        a.star(98, 74);
+        a.star(64, 44);
+        a.star(64, 114);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Icing Rooftops",
+      par: 75,
+      hint: "The roofs are iced and slippery. Stars sit on top of both houses and inside them.",
+      talk: {
+        rose: "Fresh icing! Do not slip!",
+        ivy: "Ice on the roofs. Roll slowly over the peaks.",
+        glimmer: "Iced roofs! Like a cake. A big, slippery cake.",
+        mood: "wow"
+      },
+      build(a) {
+        house(a, 20, 64, 30, 24, GINGER2, ICE2);
+        house(a, 78, 64, 30, 24, GINGER2, ICE2);
+        a.rect(60, 40, 68, 100, WALL2);
+        a.start(40, 104);
+        a.star(35, 48);
+        a.star(93, 48);
+        a.star(35, 80);
+        a.star(93, 80);
+        a.star(64, 34);
+        a.star(64, 112);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Baker's Oven",
+      par: 70,
+      hint: "The round oven is all gingerbread. Smash in for the stars, then smash out again.",
+      talk: {
+        rose: "Something smells delicious!",
+        ivy: "Break in, then break out. The oven is closed all round.",
+        glimmer: "Is it warm in there? I could use warming up.",
+        mood: "happy"
+      },
+      build(a) {
+        a.polar(46, 62, 30, 150, SNOW2);
+        ring(a, 20, 26, GINGER2);
+        a.polar(10, 20, 40, 140, SNOW2);
+        a.start(64, 14);
+        a.star(64, 56);
+        a.star(56, 70);
+        a.star(72, 70);
+        a.starAt(-45, 44);
+        a.starAt(-135, 44);
+        a.starAt(90, 46);
+        a.exitAt(180, 56);
+      }
+    },
+    {
+      name: "Shortbread Stairs",
+      par: 60,
+      hint: "Shortbread steps go down to the right. Under the snow at the bottom there is holly, so keep it covered.",
+      talk: {
+        rose: "Step, step, step... crunch!",
+        ivy: "Holly lies under that snow. Keep it buried.",
+        glimmer: "Stairs made of biscuits! Mind if I take them two at a time?",
+        mood: "happy"
+      },
+      build(a) {
+        a.polar(57, 63, 72, 108, HOLLY2);
+        a.polar(42, 57, 62, 118, SNOW2);
+        for (let k = 0; k < 5; k++) a.rect(16 + k * 18, 36 + k * 14, 34 + k * 18, 40 + k * 14, GINGER2);
+        a.start(30, 24);
+        for (let k = 0; k < 5; k++) a.star(25 + k * 18, 29 + k * 14);
+        a.exitAt(0, 54);
+      }
+    },
+    {
+      name: "Sweet Street",
+      par: 40,
+      hint: "Candy walls at both ends of the street fling you into the gingerbread. Use the bounce to break through.",
+      talk: {
+        rose: "The sweetest street in town!",
+        ivy: "Bounce off the candy for the speed to break the walls.",
+        glimmer: "Candy at both ends? Boing, crunch, boing, crunch!",
+        mood: "happy"
+      },
+      build(a) {
+        a.rect(10, 80, 118, 84, WALL2);
+        a.rect(58, 80, 70, 84, EMPTY2);
+        a.rect(36, 56, 40, 80, GINGER2);
+        a.rect(88, 56, 92, 80, GINGER2);
+        a.rect(4, 56, 14, 80, CANDY2);
+        a.rect(114, 56, 124, 80, CANDY2);
+        a.start(50, 30);
+        a.star(24, 70);
+        a.star(64, 70);
+        a.star(104, 70);
+        a.star(64, 100);
+        a.star(64, 36);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Ginger Maze",
+      par: 90,
+      hint: "A maze of walls. Some doorways are blocked by gingerbread: smash them for a shortcut.",
+      talk: {
+        rose: "Which way? This way! No, that way!",
+        ivy: "Gingerbread doors are shortcuts. Grey walls are not.",
+        glimmer: "A maze! I am going to get so delightfully lost.",
+        mood: "wow"
+      },
+      build(a) {
+        for (const y of [44, 84]) a.rect(0, y - 1, 128, y + 2, WALL2);
+        for (const x of [44, 84]) a.rect(x - 1, 0, x + 2, 128, WALL2);
+        const door = (x0, y0, x1, y1, ginger) => a.rect(x0, y0, x1, y1, ginger ? GINGER2 : EMPTY2);
+        door(57, 43, 71, 46, false);
+        door(43, 57, 46, 71, false);
+        door(14, 43, 28, 46, false);
+        door(14, 83, 28, 86, false);
+        door(43, 92, 46, 106, false);
+        door(83, 92, 86, 106, false);
+        door(100, 83, 114, 86, false);
+        door(83, 57, 86, 71, true);
+        door(57, 83, 71, 86, true);
+        door(100, 43, 114, 46, true);
+        a.start(64, 26);
+        a.star(26, 34);
+        a.star(104, 66);
+        a.star(64, 74);
+        a.star(26, 100);
+        a.star(102, 104);
+        a.exit(64, 104);
+      }
+    },
+    {
+      name: "Crumbling Bridge",
+      par: 50,
+      hint: "A gingerbread bridge over a holly pit. Smash the bridge too hard and there is nothing under you but holly!",
+      talk: {
+        rose: "Gently over the bridge... gently...",
+        ivy: "Hit the bridge hard and it breaks. Holly waits below.",
+        glimmer: "Crumbling? Holly underneath? Who builds these bridges?",
+        mood: "scared"
+      },
+      build(a) {
+        a.polar(54, 63, 55, 125, HOLLY2);
+        a.polar(48, 62, 220, 320, SNOW2);
+        a.rect(20, 76, 44, 80, GINGER2);
+        a.rect(52, 84, 76, 88, GINGER2);
+        a.rect(84, 76, 108, 80, GINGER2);
+        a.start(30, 70);
+        a.star(64, 78);
+        a.star(98, 70);
+        a.starAt(180, 54);
+        a.starAt(0, 54);
+        a.starAt(-90, 54);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Town Hall",
+      par: 60,
+      hint: "The end of Gingerbread Town! Three stars inside the hall and three outside. Break in through any wall.",
+      talk: {
+        rose: "The town hall clock is about to strike!",
+        ivy: "Every wall of the hall is gingerbread. Pick one and smash.",
+        glimmer: "A whole town hall, just for us? I feel very important.",
+        mood: "love"
+      },
+      build(a) {
+        a.polar(40, 62, 200, 340, SNOW2);
+        house(a, 34, 60, 60, 40, GINGER2, WALL2);
+        a.rect(58, 26, 70, 44, WALL2);
+        disc(a, 64, 32, 3, CANDY2);
+        a.rect(18, 86, 22, 96, GINGER2);
+        a.rect(106, 86, 110, 96, GINGER2);
+        a.start(64, 112);
+        a.star(48, 86);
+        a.star(80, 86);
+        a.star(64, 72);
+        a.starAt(180, 50);
+        a.starAt(0, 50);
+        a.starAt(-120, 50);
+        a.exitAt(-90, 56);
+      }
+    }
+  ];
+
+  // src/chapters/summit.ts
+  var SUMMIT = [
+    {
+      name: "Holly Garden",
+      par: 65,
+      hint: "Welcome to the Starlit Summit! Holly beds line the floor under a blanket of snow. Keep them covered.",
+      talk: {
+        rose: "A whole garden of holly. Lovely to look at...",
+        ivy: "...and terrible to touch. Keep the snow on it.",
+        glimmer: "So much holly. I will be extra careful, {name}. Promise.",
+        mood: "scared"
+      },
+      build(a) {
+        a.polar(56, 63, 60, 80, HOLLY2);
+        a.polar(56, 63, 100, 120, HOLLY2);
+        a.polar(44, 56, 55, 125, SNOW2);
+        a.rect(40, 42, 44, 72, WALL2);
+        a.rect(84, 42, 88, 72, WALL2);
+        disc(a, 42, 38, 3, HOLLY2);
+        disc(a, 86, 38, 3, HOLLY2);
+        a.start(64, 24);
+        a.star(64, 52);
+        a.star(24, 60);
+        a.star(104, 60);
+        a.starAt(70, 48);
+        a.starAt(110, 48);
+        a.exitAt(90, 52);
+      }
+    },
+    {
+      name: "Mistletoe Arch",
+      par: 60,
+      hint: "An arch of holly overhead with stars beneath it. Pour snow up onto the arch before you go up there yourself.",
+      talk: {
+        rose: "Stars under the mistletoe!",
+        ivy: "Snow first, then Glimmer. Always snow first.",
+        glimmer: "Mistletoe? Does that mean someone has to kiss a bauble?",
+        mood: "love"
+      },
+      build(a) {
+        a.polar(10, 30, 30, 150, SNOW2);
+        a.polar(46, 50, 200, 340, HOLLY2);
+        a.start(64, 84);
+        a.starAt(-90, 38);
+        a.starAt(-130, 38);
+        a.starAt(-50, 38);
+        a.star(64, 98);
+        a.starAt(0, 40);
+        a.starAt(180, 40);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Prickly Pass",
+      par: 60,
+      hint: "A narrow pass with holly teeth above and below. Roll through the middle, slow and straight.",
+      talk: {
+        rose: "Teeth! The pass has teeth!",
+        ivy: "Stay in the middle of the pass. Slow and straight.",
+        glimmer: "Deep breath, Glimmer. You can do this. We can do this!",
+        mood: "scared"
+      },
+      build(a) {
+        a.rect(30, 30, 98, 40, SNOW2);
+        a.rect(20, 52, 108, 56, WALL2);
+        a.rect(20, 74, 108, 78, WALL2);
+        for (let x = 30; x < 98; x += 16) a.rect(x, 56, x + 4, 59, HOLLY2);
+        a.start(40, 22);
+        a.star(36, 68);
+        a.star(64, 68);
+        a.star(92, 68);
+        a.star(64, 26);
+        a.star(64, 100);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Northern Lights",
+      par: 55,
+      hint: "A calm night under the northern lights. Three icy arcs, and stars between them.",
+      talk: {
+        rose: "Look up! The sky is dancing.",
+        ivy: "No holly tonight. Just ice. Enjoy it.",
+        glimmer: "Green, blue, purple... the sky is glowing like me!",
+        mood: "love"
+      },
+      build(a) {
+        a.polar(24, 27, 225, 315, ICE2);
+        a.polar(36, 39, 210, 330, ICE2);
+        a.polar(48, 51, 195, 345, ICE2);
+        disc(a, 44, 92, 4, CANDY2);
+        disc(a, 84, 92, 4, CANDY2);
+        a.start(64, 64);
+        a.starAt(-90, 32);
+        a.starAt(-90, 44);
+        a.starAt(-90, 56);
+        a.starAt(-150, 44);
+        a.starAt(-30, 44);
+        a.star(64, 104);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Snow Angel",
+      par: 60,
+      hint: "A snow angel with holly wings. The stars are round its edges. Mind the wings!",
+      talk: {
+        rose: "Make a snow angel! Arms up, arms down!",
+        ivy: "Her wings are holly. Go round, not through.",
+        glimmer: "An angel! She is watching over us. Hi, angel!",
+        mood: "happy"
+      },
+      build(a) {
+        a.polar(40, 62, 30, 150, SNOW2);
+        a.polar(46, 62, 200, 340, SNOW2);
+        disc(a, 64, 40, 6, WALL2);
+        tree(a, 64, 48, 30, WALL2);
+        line(a, 34, 54, 50, 62, 3, HOLLY2);
+        line(a, 94, 54, 78, 62, 3, HOLLY2);
+        a.start(64, 24);
+        a.star(28, 40);
+        a.star(100, 40);
+        a.star(40, 92);
+        a.star(88, 92);
+        a.star(64, 110);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Comet Tail",
+      par: 55,
+      hint: "A holly pit below and candy walls at the sides. Bounce off the candy and fly over the pit for the stars.",
+      talk: {
+        rose: "A comet! Make a wish!",
+        ivy: "The snow over the pit will not last. Be quick.",
+        glimmer: "I wish... for us to reach that wreath! Wish granted?",
+        mood: "wow"
+      },
+      build(a) {
+        a.polar(40, 60, 220, 320, SNOW2);
+        a.polar(53, 63, 62, 118, HOLLY2);
+        a.polar(56, 63, 150, 175, CANDY2);
+        a.polar(56, 63, 5, 30, CANDY2);
+        a.rect(54, 48, 74, 52, WALL2);
+        a.start(64, 42);
+        a.starAt(90, 40);
+        a.starAt(70, 36);
+        a.starAt(110, 36);
+        a.starAt(-90, 54);
+        a.starAt(-150, 54);
+        a.starAt(-30, 54);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Reindeer Ridge",
+      par: 55,
+      hint: "Three peaks with holly on top. Stars wait in the valleys below. Roll under the peaks, never over them!",
+      talk: {
+        rose: "Reindeer were here! Look at the hoof prints.",
+        ivy: "The tops of the peaks are holly. Stay in the valleys.",
+        glimmer: "Mountains! I can see the whole valley from... no, I can not. I am inside a globe.",
+        mood: "happy"
+      },
+      build(a) {
+        a.polar(44, 62, 210, 330, SNOW2);
+        tree(a, 26, 88, 20, WALL2);
+        tree(a, 64, 76, 32, WALL2);
+        tree(a, 102, 88, 20, WALL2);
+        disc(a, 26, 87, 2.5, HOLLY2);
+        disc(a, 64, 75, 2.5, HOLLY2);
+        disc(a, 102, 87, 2.5, HOLLY2);
+        a.start(64, 24);
+        a.star(44, 116);
+        a.star(84, 116);
+        a.starAt(-90, 54);
+        a.starAt(200, 54);
+        a.starAt(-20, 54);
+        a.exitAt(180, 56);
+      }
+    },
+    {
+      name: "Frostbite",
+      par: 65,
+      hint: "Icy shelves that end in holly. On ice Glimmer slides, so brake early and turn gently.",
+      talk: {
+        rose: "Ice and holly together? That is just mean.",
+        ivy: "Brake early. Ice does not forgive.",
+        glimmer: "Slippery AND prickly. My two least favourite things.",
+        mood: "scared"
+      },
+      build(a) {
+        a.rect(24, 36, 40, 44, SNOW2);
+        a.rect(20, 44, 80, 48, ICE2);
+        a.rect(80, 40, 84, 48, HOLLY2);
+        a.rect(48, 72, 108, 76, ICE2);
+        a.rect(44, 68, 48, 76, HOLLY2);
+        a.polar(54, 63, 30, 150, ICE2);
+        a.start(40, 24);
+        a.star(30, 32);
+        a.star(68, 38);
+        a.star(100, 66);
+        a.star(60, 64);
+        a.star(64, 104);
+        a.star(100, 30);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Midnight Bells",
+      par: 75,
+      hint: "Three gingerbread bells, each with a star inside and a holly clapper. Get in from below, carefully.",
+      talk: {
+        rose: "It is nearly midnight! Ring the bells!",
+        ivy: "The clappers are holly. Slip past them.",
+        glimmer: "Ding dong! Almost Christmas, {name}. I can feel it.",
+        mood: "love"
+      },
+      build(a) {
+        a.polar(46, 62, 30, 150, SNOW2);
+        for (const [x, y] of [[36, 44], [92, 44], [64, 80]]) {
+          disc(a, x, y, 10, GINGER2);
+          disc(a, x, y + 2, 7, EMPTY2);
+          a.rect(x - 10, y + 3, x + 11, y + 11, EMPTY2);
+          disc(a, x, y + 6, 1.5, HOLLY2);
+        }
+        a.start(64, 58);
+        a.star(36, 42);
+        a.star(92, 42);
+        a.star(64, 78);
+        a.star(64, 24);
+        a.starAt(150, 50);
+        a.starAt(30, 50);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Christmas Morning",
+      par: 90,
+      hint: "The very last globe! Climb up through the heart of the tree, put the star on top, then bring Glimmer home to the presents.",
+      talk: {
+        rose: "It is Christmas morning! Wake up, wake up!",
+        ivy: "One last tree to light. Together, Rose.",
+        glimmer: "Christmas morning, {name}! Our very last globe. Let us make it the brightest.",
+        mood: "love"
+      },
+      build(a) {
+        a.polar(52, 62, 225, 315, SNOW2);
+        a.polar(56, 63, 60, 120, ICE2);
+        line(a, 58, 26, 40, 46, 3, WALL2);
+        line(a, 70, 26, 88, 46, 3, WALL2);
+        line(a, 57, 48, 32, 68, 3, WALL2);
+        line(a, 71, 48, 96, 68, 3, WALL2);
+        line(a, 57, 70, 24, 92, 3, WALL2);
+        line(a, 71, 70, 104, 92, 3, WALL2);
+        for (const [x, y] of [[40, 46], [88, 46], [32, 68], [96, 68], [24, 92], [104, 92]]) disc(a, x, y, 2.5, HOLLY2);
+        a.rect(60, 92, 68, 108, GINGER2);
+        a.rect(34, 98, 44, 106, CANDY2);
+        a.rect(84, 98, 94, 106, CANDY2);
+        a.start(50, 114);
+        a.star(64, 36);
+        a.star(64, 58);
+        a.star(64, 80);
+        a.starAt(190, 54);
+        a.starAt(-10, 54);
+        a.starAt(-90, 54);
+        a.exitAt(90, 56);
+      }
+    }
+  ];
+
+  // src/chapters/village.ts
+  var VILLAGE = [
+    {
+      name: "Lantern Row",
+      par: 45,
+      hint: "Three shelves, lanterns at every end. Tip the globe gently so Glimmer rolls along a shelf instead of flying off it.",
+      talk: {
+        rose: "Every lantern on the row is out!",
+        ivy: "Roll along each shelf. The stars sit right at the ends.",
+        glimmer: "Lanterns! I love a lantern. Light them all, {name}!",
+        mood: "happy"
+      },
+      build(a) {
+        a.rect(32, 32, 68, 38, SNOW2);
+        a.rect(60, 56, 96, 62, SNOW2);
+        a.rect(32, 80, 68, 86, SNOW2);
+        a.rect(28, 38, 72, 42, WALL2);
+        a.rect(56, 62, 100, 66, WALL2);
+        a.rect(28, 86, 72, 90, WALL2);
+        a.start(50, 24);
+        a.star(22, 34);
+        a.star(84, 40);
+        a.star(106, 58);
+        a.star(22, 80);
+        a.star(50, 104);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Village Square",
+      par: 50,
+      hint: "The square is split four ways. Each corner hides a star: go round the ends of the cross to reach them.",
+      talk: {
+        rose: "Four corners, four stars. Which first?",
+        ivy: "Round the ends of the cross. The middle is solid.",
+        glimmer: "The village square! I can see every corner from here.",
+        mood: "wow"
+      },
+      build(a) {
+        a.polar(40, 60, 100, 170, SNOW2);
+        a.polar(40, 60, 280, 350, SNOW2);
+        a.rect(61, 30, 67, 98, WALL2);
+        a.rect(30, 61, 98, 67, WALL2);
+        a.start(40, 28);
+        a.star(48, 48);
+        a.star(82, 46);
+        a.star(46, 82);
+        a.star(82, 82);
+        a.starAt(135, 50);
+        a.exitAt(-90, 54);
+      }
+    }
+  ];
+
+  // src/chapters/woods.ts
+  var WOODS = [
+    {
+      name: "Pine Needles",
+      par: 45,
+      hint: "Welcome to the Frosted Woods! Snow slides off the pines. Weave between the trees for the stars.",
+      talk: {
+        rose: "Mind the needles. They tickle!",
+        ivy: "Snow slides off the branches. Watch where it lands.",
+        glimmer: "Real pine trees! It smells like Christmas in here.",
+        mood: "love"
+      },
+      build(a) {
+        a.rect(32, 46, 48, 54, SNOW2);
+        a.rect(80, 46, 96, 54, SNOW2);
+        a.rect(56, 8, 72, 18, SNOW2);
+        tree(a, 40, 54, 28, WALL2);
+        tree(a, 88, 54, 28, WALL2);
+        tree(a, 64, 18, 24, WALL2);
+        a.start(64, 92);
+        a.star(64, 66);
+        a.star(20, 60);
+        a.star(108, 60);
+        a.star(40, 30);
+        a.star(64, 110);
+        a.exitAt(180, 56);
+      }
+    },
+    {
+      name: "Buried Treasure",
+      par: 50,
+      hint: "Five stars are buried deep in the drift. Dig with shakes, and do not sit still in the snow too long: Glimmer can freeze!",
+      talk: {
+        rose: "X marks the spot. Somewhere under all that.",
+        ivy: "Shake often. If the frost ring fills, Glimmer freezes.",
+        glimmer: "Buried treasure? I was born for this. Well, made for this.",
+        mood: "wow"
+      },
+      build(a) {
+        a.polar(0, 59, 15, 165, SNOW2);
+        a.rect(14, 52, 34, 55, WALL2);
+        a.rect(94, 52, 114, 55, WALL2);
+        a.start(64, 30);
+        a.starAt(90, 20);
+        a.starAt(50, 40);
+        a.starAt(130, 40);
+        a.starAt(70, 52);
+        a.starAt(110, 52);
+        a.exitAt(-90, 54);
+      }
+    },
+    {
+      name: "Snow Tunnels",
+      par: 45,
+      hint: "The tunnels zigzag down the globe. Clear the snow out of each one on the way.",
+      talk: {
+        rose: "Left, right, left. It is a snowy switchback!",
+        ivy: "Each tunnel opens at the opposite end.",
+        glimmer: "Tunnels! Echo! Echo... echo...",
+        mood: "happy"
+      },
+      build(a) {
+        a.rect(30, 26, 70, 38, SNOW2);
+        a.rect(60, 50, 96, 62, SNOW2);
+        a.rect(30, 74, 70, 86, SNOW2);
+        a.rect(0, 38, 100, 42, WALL2);
+        a.rect(28, 62, 128, 66, WALL2);
+        a.rect(0, 86, 100, 90, WALL2);
+        a.start(40, 20);
+        a.star(110, 30);
+        a.star(14, 52);
+        a.star(80, 54);
+        a.star(110, 76);
+        a.star(40, 102);
+        a.exitAt(90, 54);
+      }
+    },
+    {
+      name: "Hourglass",
+      par: 70,
+      hint: "Turn the globe over and the snow pours through the neck like sand in an hourglass.",
+      talk: {
+        rose: "Tick tock! Time to flip it.",
+        ivy: "The stars up top are under the snow. Pour it out first.",
+        glimmer: "I'm in an hourglass! Does that make me the sand?",
+        mood: "wow"
+      },
+      build(a) {
+        a.polar(14, 60, 225, 315, SNOW2);
+        a.polar(9, 63, 150, 210, WALL2);
+        a.polar(9, 63, -30, 30, WALL2);
+        a.start(64, 100);
+        a.starAt(-90, 48);
+        a.starAt(-120, 40);
+        a.starAt(-60, 40);
+        a.starAt(65, 44);
+        a.starAt(115, 44);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Frozen Pond",
+      par: 45,
+      hint: "The pond is pure ice: Glimmer slides and will not stop easily. Snow banks give some grip.",
+      talk: {
+        rose: "Skating! Can I have a go after you?",
+        ivy: "Ice keeps you sliding. Brake in the snow banks.",
+        glimmer: "Wheee, I can skate! Sort of. Mostly sliding.",
+        mood: "happy"
+      },
+      build(a) {
+        a.polar(48, 63, 20, 160, ICE2);
+        a.rect(26, 55, 46, 60, SNOW2);
+        a.rect(82, 55, 102, 60, SNOW2);
+        a.rect(24, 60, 48, 64, ICE2);
+        a.rect(80, 60, 104, 64, ICE2);
+        a.rect(52, 38, 76, 42, ICE2);
+        a.start(64, 20);
+        a.star(36, 50);
+        a.star(92, 50);
+        a.star(64, 32);
+        a.starAt(90, 40);
+        a.starAt(45, 44);
+        a.starAt(135, 44);
+        a.exitAt(-90, 56);
+      }
+    },
+    {
+      name: "Owl's Nest",
+      par: 70,
+      hint: "Two stars sit in the round nest in the middle. Get in through the side gaps, and back out again.",
+      talk: {
+        rose: "Shh, the owl is asleep. Who? Who is asleep?",
+        ivy: "The nest opens on the left and right only.",
+        glimmer: "An owl nest! Hoo hoo! Was that a good owl?",
+        mood: "happy"
+      },
+      build(a) {
+        a.rect(14, 32, 40, 40, SNOW2);
+        a.rect(88, 80, 114, 88, SNOW2);
+        ring(a, 14, 18, WALL2, [-25, 25], [155, 205]);
+        a.rect(0, 40, 44, 44, WALL2);
+        a.rect(84, 88, 128, 92, WALL2);
+        a.start(64, 26);
+        a.star(58, 64);
+        a.star(70, 64);
+        a.star(36, 34);
+        a.star(100, 30);
+        a.star(88, 100);
+        a.star(30, 96);
+        a.exitAt(0, 56);
+      }
+    },
+    {
+      name: "Sleigh Run",
+      par: 40,
+      hint: "Three long slopes, back and forth. Ride each one to its end, and catch the star waiting there.",
+      talk: {
+        rose: "Dashing through the snow! In a one-bauble sleigh!",
+        ivy: "Each slope only opens at one end.",
+        glimmer: "A sleigh run! Hold on to your cap, {name}!",
+        mood: "wow"
+      },
+      build(a) {
+        a.rect(40, 26, 70, 34, SNOW2);
+        a.rect(70, 50, 100, 58, SNOW2);
+        line(a, 8, 28, 92, 42, 4, WALL2);
+        line(a, 122, 55, 36, 70, 4, WALL2);
+        line(a, 8, 86, 92, 96, 4, WALL2);
+        a.start(30, 22);
+        a.star(64, 20);
+        a.star(100, 48);
+        a.star(28, 76);
+        a.star(100, 102);
+        a.star(40, 110);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Whiteout",
+      par: 60,
+      hint: "A blizzard fills the globe. Shake, shake and shake again, and keep Glimmer moving so it does not freeze.",
+      talk: {
+        rose: "I can not see a thing out there!",
+        ivy: "Keep Glimmer moving. Snow packs tight in a whiteout.",
+        glimmer: "Where did the world go? Oh, under the snow. All of it.",
+        mood: "scared"
+      },
+      build(a) {
+        a.polar(0, 50, 0, 360, SNOW2);
+        ring(a, 24, 27, WALL2, [80, 100], [260, 280]);
+        a.start(64, 8);
+        a.star(64, 64);
+        a.starAt(30, 40);
+        a.starAt(150, 40);
+        a.starAt(-90, 40);
+        a.starAt(90, 40);
+        a.exitAt(180, 56);
+      }
+    },
+    {
+      name: "Twin Firs",
+      par: 60,
+      hint: "Holly ornaments hang on the twin firs. Bring snow down over them, or roll round them carefully.",
+      talk: {
+        rose: "Pretty ornaments. Prickly ornaments.",
+        ivy: "The valley between the firs holds a star.",
+        glimmer: "Two trees, holly baubles... Wait, those are not baubles like me!",
+        mood: "scared"
+      },
+      build(a) {
+        a.rect(20, 14, 60, 24, SNOW2);
+        a.rect(68, 14, 108, 24, SNOW2);
+        tree(a, 40, 30, 40, WALL2);
+        tree(a, 88, 30, 40, WALL2);
+        disc(a, 40, 28, 2.5, HOLLY2);
+        disc(a, 88, 28, 2.5, HOLLY2);
+        disc(a, 22, 58, 2.5, HOLLY2);
+        disc(a, 106, 58, 2.5, HOLLY2);
+        a.start(40, 96);
+        a.star(64, 58);
+        a.star(64, 92);
+        a.star(20, 90);
+        a.star(108, 90);
+        a.star(64, 14);
+        a.exitAt(90, 56);
+      }
+    },
+    {
+      name: "Snow Fort",
+      par: 50,
+      hint: "The end of the woods! Two stars are inside the fort: in through the gate at the top or the window on the right.",
+      talk: {
+        rose: "A snow fort! Do we storm it?",
+        ivy: "In by the gate or the window, then dig.",
+        glimmer: "A fort! I'll be the brave knight. Brave bauble. Knight bauble.",
+        mood: "happy"
+      },
+      build(a) {
+        a.polar(46, 62, 110, 160, SNOW2);
+        a.rect(44, 70, 84, 90, SNOW2);
+        a.rect(38, 48, 90, 52, WALL2);
+        a.rect(38, 90, 90, 94, WALL2);
+        a.rect(38, 48, 42, 94, WALL2);
+        a.rect(86, 48, 90, 94, WALL2);
+        a.rect(58, 48, 70, 52, EMPTY2);
+        a.rect(86, 64, 90, 76, EMPTY2);
+        a.rect(34, 40, 46, 48, WALL2);
+        a.rect(82, 40, 94, 48, WALL2);
+        a.start(64, 24);
+        a.star(52, 80);
+        a.star(76, 80);
+        a.star(20, 64);
+        a.star(108, 40);
+        a.star(64, 110);
+        a.exitAt(-90, 56);
+      }
+    }
+  ];
+
+  // src/levels.ts
+  var { EMPTY: EMPTY3, SNOW: SNOW3, WALL: WALL3, ICE: ICE3, CANDY: CANDY3, HOLLY: HOLLY3, GINGER: GINGER3 } = Cell;
+  var LEVEL_DEFS = [
     {
       name: "First Snowfall",
       par: 25,
@@ -562,14 +1846,14 @@
       par: 55,
       hint: "Holly pops baubles! Flip the globe fast to throw snow over it, then roll across the snow.",
       build(a) {
-        a.polar(38, 60, 50, 130, SNOW2);
-        a.rect(22, 58, 46, 62, WALL2);
-        a.rect(26, 55, 42, 58, HOLLY2);
-        a.rect(82, 58, 106, 62, WALL2);
-        a.rect(86, 55, 102, 58, HOLLY2);
-        a.polar(44, 63, 197, 203, WALL2);
-        a.polar(44, 63, 337, 343, WALL2);
-        a.rect(52, 34, 76, 38, WALL2);
+        a.polar(38, 60, 50, 130, SNOW3);
+        a.rect(22, 58, 46, 62, WALL3);
+        a.rect(26, 55, 42, 58, HOLLY3);
+        a.rect(82, 58, 106, 62, WALL3);
+        a.rect(86, 55, 102, 58, HOLLY3);
+        a.polar(44, 63, 197, 203, WALL3);
+        a.polar(44, 63, 337, 343, WALL3);
+        a.rect(52, 34, 76, 38, WALL3);
         a.start(60, 29);
         a.star(72, 31);
         a.star(34, 50);
@@ -584,15 +1868,15 @@
       par: 50,
       hint: "Candy canes fling you across the globe. Ice is slippery.",
       build(a) {
-        a.polar(58, 63, 40, 60, CANDY2);
-        a.polar(58, 63, 120, 140, CANDY2);
-        a.polar(58, 63, 220, 240, CANDY2);
-        a.polar(58, 63, 300, 320, CANDY2);
-        a.rect(30, 44, 56, 48, ICE2);
-        a.rect(72, 44, 98, 48, ICE2);
-        a.rect(40, 84, 88, 88, ICE2);
-        a.rect(60, 60, 68, 68, CANDY2);
-        a.polar(44, 56, 80, 100, SNOW2);
+        a.polar(58, 63, 40, 60, CANDY3);
+        a.polar(58, 63, 120, 140, CANDY3);
+        a.polar(58, 63, 220, 240, CANDY3);
+        a.polar(58, 63, 300, 320, CANDY3);
+        a.rect(30, 44, 56, 48, ICE3);
+        a.rect(72, 44, 98, 48, ICE3);
+        a.rect(40, 84, 88, 88, ICE3);
+        a.rect(60, 60, 68, 68, CANDY3);
+        a.polar(44, 56, 80, 100, SNOW3);
         a.start(64, 80);
         a.star(43, 40);
         a.star(85, 40);
@@ -607,21 +1891,21 @@
       par: 60,
       hint: "Gingerbread crumbles when you crash into it hard. Build up speed first.",
       build(a) {
-        a.polar(48, 63, 70, 110, GINGER2);
-        a.polar(52, 63, 78, 102, EMPTY2);
-        a.polar(50, 63, 160, 200, GINGER2);
-        a.polar(54, 63, 166, 194, EMPTY2);
-        a.polar(50, 63, 340, 20, GINGER2);
-        a.polar(54, 63, 346, 14, EMPTY2);
-        a.rect(44, 40, 84, 44, WALL2);
-        a.rect(56, 70, 72, 74, GINGER2);
+        a.polar(48, 63, 70, 110, GINGER3);
+        a.polar(52, 63, 78, 102, EMPTY3);
+        a.polar(50, 63, 160, 200, GINGER3);
+        a.polar(54, 63, 166, 194, EMPTY3);
+        a.polar(50, 63, 340, 20, GINGER3);
+        a.polar(54, 63, 346, 14, EMPTY3);
+        a.rect(44, 40, 84, 44, WALL3);
+        a.rect(56, 70, 72, 74, GINGER3);
         a.start(64, 34);
         a.starAt(180, 58);
         a.starAt(0, 58);
         a.starAt(-60, 57);
         a.starAt(-120, 57);
         a.star(64, 66);
-        a.polar(30, 46, 120, 150, SNOW2);
+        a.polar(30, 46, 120, 150, SNOW3);
         a.exitAt(90, 58);
       }
     },
@@ -630,12 +1914,12 @@
       par: 60,
       hint: "You start in the middle. Drop outward through the gaps, but grab the inner stars first: there is no way back in.",
       build(a) {
-        a.polar(42, 46, 0, 360, WALL2);
-        a.polar(42, 46, -10, 10, EMPTY2);
-        a.polar(22, 26, 0, 360, WALL2);
-        a.polar(22, 26, 164, 196, EMPTY2);
-        a.polar(28, 41, 250, 290, SNOW2);
-        a.polar(48, 62, 60, 120, SNOW2);
+        a.polar(42, 46, 0, 360, WALL3);
+        a.polar(42, 46, -10, 10, EMPTY3);
+        a.polar(22, 26, 0, 360, WALL3);
+        a.polar(22, 26, 164, 196, EMPTY3);
+        a.polar(28, 41, 250, 290, SNOW3);
+        a.polar(48, 62, 60, 120, SNOW3);
         a.start(64, 64);
         a.starAt(-90, 17);
         a.starAt(30, 17);
@@ -688,7 +1972,7 @@
     {
       name: "Silent Night",
       par: 100,
-      hint: "The last globe. Everything you have learned, all at once. Merry Christmas, Glimmer.",
+      hint: "Everything you have learned so far, all at once. The whole village is watching, Glimmer.",
       map: [
         "................................",
         "................................",
@@ -724,6 +2008,17 @@
         "...........##########..........."
       ]
     }
+  ];
+  function timeLimit(par) {
+    return Math.max(150, Math.ceil(par * 3 / 30) * 30);
+  }
+  var LEVELS = [...LEVEL_DEFS, ...VILLAGE, ...WOODS, ...CANDY_WORKSHOP, ...GINGER_TOWN, ...SUMMIT].map((l) => ({ ...l, limit: l.limit ?? timeLimit(l.par) }));
+  var CHAPTERS = [
+    { name: "Village Green", first: 0, count: 10 },
+    { name: "Frosted Woods", first: 10, count: 10 },
+    { name: "Candy Workshop", first: 20, count: 10 },
+    { name: "Gingerbread Town", first: 30, count: 10 },
+    { name: "Starlit Summit", first: 40, count: 10 }
   ];
   var DEMO = {
     demo: true,
@@ -1027,6 +2322,14 @@
         tone(g, 660, t, 0.08, "sine", 0.07);
         tone(g, 990, t + 0.06, 0.1, "sine", 0.06);
         break;
+      // The run is lost: a slow, falling bell line.
+      case "lose":
+        [79, 76, 72, 67, 64].forEach((m, k) => bell(g, mtof(m), t + k * 0.22, 0.15, g.sfx, 1.6));
+        break;
+      // The last seconds of the time limit.
+      case "tick":
+        tone(g, 1500, t, 0.05, "square", 0.025);
+        break;
     }
   }
 
@@ -1053,7 +2356,7 @@
     { text: "A gingerbread gate. I can smash it if we go fast enough!", mood: "wow" },
     { text: "Bells! Let's make this globe ring, {name}.", mood: "happy" },
     { text: "That's a lot of snow up there. Gulp.", mood: "scared" },
-    { text: "Last globe, {name}. Let's make it shine.", mood: "love" }
+    { text: "The whole village is watching, {name}. Let's make it shine.", mood: "love" }
   ];
   var AMBIENT = {
     start: L("happy", "Ready when you are, {name}!", "Ooh, a new globe. It smells like pine!", "I'll roll, you turn. Deal?", "My glass is polished and I am ready!"),
@@ -1066,7 +2369,12 @@
     boing: L("happy", "Boing!", "Wheee, candy!", "Bouncy bouncy!"),
     break: L("happy", "Crunch! Smashed it!", "Sorry, gingerbread!", "Crumbs everywhere!"),
     shake: L("wow", "Whoa, snowstorm!", "Brrr, everything's swirly!", "Shake shake shake!", "Wheee, flurries!"),
-    fast: L("wow", "Wheeeee!", "Too fast, too fast!", "I'm flying!"),
+    fast: L("scared", "Too fast! I might crack!", "Slow down! I'm made of glass!", "Eek! Gently, gently!", "If I hit the glass like this... crunch!"),
+    smash: L("ouch", "Crack! Too hard, too hard!", "Ow! Glass and walls do NOT mix.", "I'm made of glass, remember? Gently!", "Crunch. That was me. Gentler next time?"),
+    frozen: L("sleepy", "Brrr... I froze solid in there.", "Too long in the snow. My nose is an icicle!", "Frozen bauble! Shake me out sooner next time."),
+    freezing: L("scared", "I'm freezing in here! Shake the globe!", "So cold... can't... move... Shake me out!", "Brrr! Dig me out, {name}!"),
+    lastLife: L("scared", "Last heart, {name}. Careful now!", "That's my last heart! Slow and steady.", "One heart left. No pressure. Lots of pressure."),
+    hurry: L("wow", "The snow is settling! Hurry, {name}!", "Thirty seconds! Let's roll!", "Quick, quick! Time is nearly up!"),
     stuck: L("scared", "Mmmf! It's dark in here!", "Snow in my eyes! Shake me out?", "Is it night already? Oh. I'm buried."),
     idle: L("sleepy", "Hello? Anyone turning?", "I could nap in this snow...", "Just admiring the view. It's nice in here.", "Hum de hum..."),
     danger: L("scared", "Eek! Holly!", "Careful, careful!", "Pointy leaves! Pointy leaves!"),
@@ -1147,6 +2455,10 @@
   };
   var GUIDES = {
     pop: ["rose", ["Ooh! That looked prickly.", "Up you get, Glimmer!", "Holly 1, Glimmer 0. Rematch!"]],
+    smash: ["rose", ["Ouch! I heard that from out here.", "Gentle turns! Glimmer is only glass."]],
+    frozen: ["ivy", ["Shake sooner next time. Snow packs tight.", "Poor Glimmer. A shake would have dug it out."]],
+    lastLife: ["ivy", ["One heart left. Take your time.", "Steady now. Small turns."]],
+    hurry: ["rose", ["Quick! The snow is nearly settled!", "Go go go!"]],
     open: ["ivy", ["All the stars! The wreath is open.", "Lovely work, you two."]],
     stuck: ["ivy", ["A shake will dig Glimmer out!", "Shake the globe. The snow will fly."]],
     joke: ["rose", ["Ha! Glimmer, that was awful. Tell another!", "I groaned. That means it was good."]],
@@ -1160,6 +2472,13 @@
     ivy: ["Ivy here. Tip: a blanket of snow makes holly safe.", "Hello, {name}! I'm keeping an eye on the stars for you.", "Ivy here. Gentle turns, big results."]
   };
   var DONE_CHIPS = [{ say: "High five!", intent: "highfive" }, { say: "You were brave", intent: "brave" }];
+  var LOST_LINES = {
+    holly: ["Holly 3, Glimmer 0. Rematch?", "Those leaves are sharp! Snow first, then we roll. Again?", "Ow. Let's cover that holly in snow this time, {name}."],
+    smash: ["I'm a bauble, not a bowling ball! Gentle turns this time?", "Crack, crack, crack. Let me polish up and try again.", "Too many bumps! Let's land in the soft snow next time."],
+    frozen: ["I turned into a snowball! Shake me out sooner, okay?", "Brrr. Warm me up with another go, {name}?"],
+    time: ["The snow settled before we got there. One more try?", "Out of time! I know a quicker way. Probably. Let's see!"]
+  };
+  var LOST_CHIPS = [{ say: "Sorry, Glimmer!", intent: "sorry" }, { say: "We've got this!", intent: "cheer" }];
   var INTENT_PATTERNS = [
     ["askname", /what('?s| is) my name|who am i\b|do you remember me/],
     ["quiet", /\b(shh+|hush|be quiet|quiet|focus|stop talking|silence)\b/],
@@ -1284,6 +2603,8 @@
   var VOICE = { glimmer: 1150, rose: 820, ivy: 620 };
   var NAMES = { glimmer: "Glimmer", rose: "Rose", ivy: "Ivy" };
   var TYPE_SPEED = 40;
+  var MOODS = ["smile", "happy", "love", "wow", "ouch", "dizzy", "sleepy", "scared"];
+  var asMood = (m) => MOODS.includes(m ?? "") ? m : "happy";
   var Chat = class {
     constructor(host) {
       __publicField(this, "host", host);
@@ -1324,7 +2645,7 @@
       __publicField(this, "buriedT", 0);
       __publicField(this, "scanT", 0);
       __publicField(this, "startAge", 0);
-      __publicField(this, "flags", { close: false, slow: false });
+      __publicField(this, "flags", { close: false, slow: false, hurry: false });
       __publicField(this, "awaitingName", false);
       __publicField(this, "visible", false);
       __publicField(this, "seenLevels", /* @__PURE__ */ new Set());
@@ -1360,11 +2681,11 @@
       return this.mem.name || "friend";
     }
     // ---------- level flow ----------
-    startLevel(i, guideLines, retry) {
+    startLevel(i, guideLines, retry, own) {
       this.pending = [];
       this.cds = {};
       this.ambientCd = 0;
-      this.flags = { close: false, slow: false };
+      this.flags = { close: false, slow: false, hurry: false };
       this.lastInput = 0;
       this.buriedT = 0;
       this.startAge = 0;
@@ -1382,7 +2703,7 @@
           this.setContext("meet", 30);
         });
       } else if (!this.mem.quiet) {
-        const opener = retry ? this.pick(AMBIENT["retry"], "retry") : !this.seenLevels.has(i) ? LEVEL_OPENERS[i] ?? this.pick(AMBIENT["start"], "start") : this.pick(AMBIENT["start"], "start");
+        const opener = retry ? this.pick(AMBIENT["retry"], "retry") : !this.seenLevels.has(i) ? LEVEL_OPENERS[i] ?? (own ? { text: own.text, mood: asMood(own.mood) } : this.pick(AMBIENT["start"], "start")) : this.pick(AMBIENT["start"], "start");
         this.after(1.1, () => this.speak(opener));
       }
       this.seenLevels.add(i);
@@ -1421,10 +2742,21 @@
           this.ambient("open", 1, 0, true);
           this.guideMaybe("open", 0.5);
           break;
-        case "die":
+        case "die": {
+          if (e.lives <= 0) break;
+          const key = e.cause === "holly" ? "pop" : e.cause;
           this.setContext("pop");
-          this.ambient("pop", 1, 0, true);
-          this.guideMaybe("pop", 0.45);
+          this.ambient(key, 1, 0, true);
+          if (e.lives === 1) {
+            this.after(2.6, () => this.ambient("lastLife", 1, 0, true));
+            this.guideMaybe("lastLife", 0.7, 4.2);
+          } else this.guideMaybe(key, 0.45);
+          break;
+        }
+        case "lost":
+          this.pending = [];
+          this.hideBubble();
+          this.closeTalk();
           break;
         case "respawn":
           this.ambient("respawn", 0.5, 0);
@@ -1541,6 +2873,25 @@
         chips.appendChild(b);
       }
     }
+    /** Glimmer's word on the card after a run is lost, with a couple of replies. */
+    lost(cause) {
+      const say = $("lostSay"), chips = $("lostChips");
+      say.textContent = this.fill(this.pick(LOST_LINES[cause], "lost-" + cause));
+      chips.innerHTML = "";
+      for (const c of LOST_CHIPS) {
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.type = "button";
+        b.textContent = c.say;
+        b.addEventListener("click", () => {
+          sfx("send");
+          this.warm(c.intent);
+          say.textContent = this.fill(this.pick(REPLIES[c.intent], "lost-" + c.intent).text);
+          b.remove();
+        });
+        chips.appendChild(b);
+      }
+    }
     /** The welcome line under the title, and how close Glimmer and the player are. */
     menuHello() {
       const f = friendship(this.mem.warmth);
@@ -1609,12 +2960,12 @@
           this.guide(intent, this.pick(GUIDE_REPLIES[intent], "g-" + intent).replace("{name}", this.name));
           return;
         }
-        let line;
-        if (intent === "help") line = this.helpLine();
-        else if (intent === "count") line = this.countLine();
-        else if (intent === "askname" && !this.mem.name) line = { text: `You haven't told me yet! Type "call me" and your name.`, mood: "smile" };
-        else line = this.pick(CONTEXT_REPLIES[this.ctx]?.[intent] ?? REPLIES[intent], "r-" + intent);
-        this.speak(line);
+        let line2;
+        if (intent === "help") line2 = this.helpLine();
+        else if (intent === "count") line2 = this.countLine();
+        else if (intent === "askname" && !this.mem.name) line2 = { text: `You haven't told me yet! Type "call me" and your name.`, mood: "smile" };
+        else line2 = this.pick(CONTEXT_REPLIES[this.ctx]?.[intent] ?? REPLIES[intent], "r-" + intent);
+        this.speak(line2);
         if (intent === "help" && Math.random() < 0.6) this.after(2.2, () => this.guide("ivy", this.host.hint()));
         else if (intent === "joke") this.guideMaybe("joke", 0.5, 3);
         else if (intent === "praise" || intent === "christmas" || intent === "love") this.guideMaybe(intent, 0.3, 2.4);
@@ -1653,12 +3004,12 @@
       return { text: left === 1 ? "Just one more star!" : `${left} more stars to find!`, mood: "smile" };
     }
     // ---------- speaking ----------
-    speak(line) {
-      if (!line || !this.visible) return;
-      this.line = this.fill(line.text);
+    speak(line2) {
+      if (!line2 || !this.visible) return;
+      this.line = this.fill(line2.text);
       this.shown = 0;
       this.hold = Math.min(6, 1.8 + this.line.length * 0.045);
-      this.mood = line.mood ?? "smile";
+      this.mood = line2.mood ?? "smile";
       this.moodT = 0.8;
       this.sayText.textContent = "";
       this.sayRest.textContent = this.line;
@@ -1741,7 +3092,7 @@
       const { sim: sim2 } = this.host, S = sim2.S, b = S.ball;
       if (!b.alive || S.status !== "play") return;
       const cx = Math.round(b.x), cy = Math.round(b.y);
-      let snow = 0, ring = 0, holly = false;
+      let snow = 0, ring2 = 0, holly = false;
       for (let dy = -7; dy <= 7; dy++) {
         for (let dx = -7; dx <= 7; dx++) {
           const d2 = dx * dx + dy * dy, x = cx + dx, y = cy + dy;
@@ -1749,13 +3100,13 @@
           const c = sim2.cells[y * W + x];
           if (c === Cell.HOLLY) holly = true;
           if (d2 >= 16 && d2 <= 30) {
-            ring++;
+            ring2++;
             if (c === Cell.SNOW) snow++;
           }
         }
       }
       const speed = Math.hypot(b.vx, b.vy);
-      this.buriedT = ring && snow / ring > 0.72 && speed < 20 ? this.buriedT + 0.25 : 0;
+      this.buriedT = ring2 && snow / ring2 > 0.72 && speed < 20 ? this.buriedT + 0.25 : 0;
       if (this.buriedT >= 1.5) {
         this.buriedT = 0;
         if ((this.cds["stuck"] ?? 0) <= 0) {
@@ -1766,7 +3117,18 @@
         this.cds["stuck"] = 15;
       }
       if (holly && speed > 20 && this.ambient("danger", 0.6, 14)) this.setContext("danger");
-      if (speed > 115) this.ambient("fast", 0.5, 15);
+      if (speed > SMASH_WARN) this.ambient("fast", 0.6, 12);
+      if (S.buried > 3 && (this.cds["freezing"] ?? 0) <= 0) {
+        this.cds["freezing"] = 10;
+        this.setContext("stuck");
+        this.ambient("freezing", 1, 0, true);
+      }
+      if (!this.flags.hurry && S.limit && S.limit - S.time < 30) {
+        this.flags.hurry = true;
+        this.setContext("slow");
+        this.ambient("hurry", 1, 0, true);
+        this.guideMaybe("hurry", 0.6, 2);
+      }
       if (this.lastInput > 10 && speed < 4 && (this.cds["idle"] ?? 0) <= 0) {
         this.ambient("idle", 1, 30);
         this.cds["idle"] = 30;
@@ -1889,6 +3251,13 @@
     const g = c.getContext("2d");
     if (!g) throw new Error("Canvas 2D is not available");
     return g;
+  }
+  function heartPath(g, x, y, r) {
+    g.beginPath();
+    g.moveTo(x, y + r * 0.9);
+    g.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.7, y - r * 1.25, x, y - r * 0.45);
+    g.bezierCurveTo(x + r * 0.7, y - r * 1.25, x + r * 1.5, y - r * 0.1, x, y + r * 0.9);
+    g.closePath();
   }
   function starPath(g, x, y, r, rot) {
     g.beginPath();
@@ -2191,6 +3560,7 @@
         g.fill();
       }
       g.globalAlpha = 1;
+      atmosphere(g, this.Wd, this.Hd, t, v.mode === "menu");
       this.drawBase();
       const shakeX = v.globeShake > 0 ? (Math.random() - 0.5) * v.globeShake * R * 0.08 : 0;
       const shakeY = v.globeShake > 0 ? (Math.random() - 0.5) * v.globeShake * R * 0.05 : 0;
@@ -2233,6 +3603,8 @@
           g.stroke();
           g.restore();
         }
+        ballTrail.draw(g, t, BR * 1.45);
+        if (S.ball.alive && S.status === "play") this.drawPeril(S.ball, t);
         if (S.ball.alive || S.status === "won") this.drawBall(S.ball, v);
         else if (S.respawnT > 0) {
           g.globalAlpha = 0.5 + Math.sin(t * 12) * 0.3;
@@ -2358,16 +3730,28 @@
         return;
       }
       const n = S.stars.length, ss = Math.max(5, R * 0.032), lineY = y0 + h * 0.72;
-      const tw = n * ss * 2.6, timeW = R * 0.2, start = gcx - (tw + timeW) / 2 + ss;
+      const tw = n * ss * 2.6, timeW = R * 0.2, hw = LIVES * ss * 2.3, start = gcx - (tw + timeW + hw) / 2 + ss;
       S.stars.forEach((st, k) => {
         starPath(g, start + k * ss * 2.6, lineY, ss, 0);
         g.fillStyle = st.taken ? "#8a1020" : "rgba(74,26,10,0.25)";
         g.fill();
       });
-      g.fillStyle = "#4a1a0a";
+      const left = S.limit ? S.limit - S.time : Infinity, hurry = left <= 30 && S.status === "play";
+      g.fillStyle = hurry ? Math.floor(left * 2) % 2 ? "#c8102e" : "#8a1020" : "#4a1a0a";
       g.font = `800 ${Math.max(12, R * 0.055)}px Nunito, sans-serif`;
       g.textAlign = "left";
-      g.fillText(fmt(S.time), start + tw - ss * 0.5, lineY + 1);
+      g.fillText(hurry ? fmt(Math.max(0, Math.ceil(left))) : fmt(S.time), start + tw - ss * 0.5, lineY + 1);
+      const hx = start + tw - ss * 0.5 + timeW + ss * 0.6;
+      for (let k = 0; k < LIVES; k++) {
+        heartPath(g, hx + k * ss * 2.3, lineY, ss * 0.95);
+        g.fillStyle = k < S.lives ? "#c8102e" : "rgba(74,26,10,0.22)";
+        g.fill();
+        if (k < S.lives) {
+          g.strokeStyle = "#ffd7a0";
+          g.lineWidth = 1;
+          g.stroke();
+        }
+      }
       for (let k = 0; k < 2; k++) {
         const x = gcx + (k ? 1 : -1) * R * 0.74, y = gcy + R * 1.26, full = S.charge >= k + 1, part = Math.min(1, Math.max(0, S.charge - k));
         g.save();
@@ -2438,6 +3822,33 @@
         }
       }
       g.restore();
+    }
+    /** Warnings around Glimmer: a red glow when it is fast enough to crack, a frost ring while it is freezing in snow. */
+    drawPeril(b, t) {
+      const g = this.ctx, S = this.sim.S, speed = Math.hypot(b.vx, b.vy);
+      if (speed > SMASH_WARN) {
+        const k = Math.min(1, (speed - SMASH_WARN) / (SMASH - SMASH_WARN));
+        const rg = g.createRadialGradient(b.x, b.y, BR * 0.8, b.x, b.y, BR * 2.6);
+        rg.addColorStop(0, `rgba(255,70,60,${0.25 + k * 0.45})`);
+        rg.addColorStop(1, "rgba(255,70,60,0)");
+        g.fillStyle = rg;
+        g.beginPath();
+        g.arc(b.x, b.y, BR * 2.6, 0, 7);
+        g.fill();
+      }
+      if (S.buried > 0.6) {
+        const k = Math.min(1, S.buried / FREEZE_TIME);
+        g.lineWidth = 0.9;
+        g.lineCap = "round";
+        g.strokeStyle = "rgba(200,235,255,0.35)";
+        g.beginPath();
+        g.arc(b.x, b.y, BR + 1.6, 0, 7);
+        g.stroke();
+        g.strokeStyle = k > 0.6 && Math.sin(t * 14) > 0 ? "#ffffff" : "#7fd4ff";
+        g.beginPath();
+        g.arc(b.x, b.y, BR + 1.6, -Math.PI / 2 - S.theta, -Math.PI / 2 - S.theta + k * Math.PI * 2);
+        g.stroke();
+      }
     }
     /** Glimmer: a red bauble whose cap and band roll, with an upright face that looks where it is going. */
     drawBall(b, v) {
@@ -2578,7 +3989,7 @@
   // src/game/main.ts
   var STEP = 1 / 60;
   var MAXW = 2.4;
-  var OVERLAYS = ["oMenu", "oPause", "oDone"];
+  var OVERLAYS = ["oMenu", "oPause", "oDone", "oLost"];
   var canvas = $("c");
   var sim = createSim(onSimEvent);
   var renderer = new Renderer(canvas, sim);
@@ -2596,7 +4007,12 @@
     blinkT: 3,
     toastT: 0,
     demoShakeT: 5,
-    firstPop: true,
+    /** Hazards already explained this session. */
+    explained: /* @__PURE__ */ new Set(),
+    /** Clock for the pause between losing a run and its card, 0 when idle. */
+    lostAnim: 0,
+    /** Last whole second of the countdown that ticked. */
+    tickSec: 0,
     parts: []
   };
   var input = { keyDir: 0, padDir: 0, omega: 0, targetTheta: 0, dragging: false, lastAng: 0 };
@@ -2658,10 +4074,14 @@
       case "die":
         sfx("die");
         burst(e.x, e.y, 26, ["#e0313b", "#ff8a8a", "#f2c14e", "#ffffff"], 45, 1, 1.6);
-        if (game.firstPop) {
-          toast("Pop! Holly is prickly. Glimmer is back at the start, and your stars are safe.", 3500);
-          game.firstPop = false;
+        if (e.lives > 0 && !game.explained.has(e.cause)) {
+          game.explained.add(e.cause);
+          toast(POP_HELP[e.cause] + ` ${e.lives} ${e.lives === 1 ? "heart" : "hearts"} left.`, 5e3);
         }
+        break;
+      case "lost":
+        sfx("lose");
+        game.lostAnim = 1e-3;
         break;
       case "respawn":
         game.popIn = 1e-3;
@@ -2684,6 +4104,18 @@
     }
     chat.event(e);
   }
+  var POP_HELP = {
+    holly: "Pop! Holly is prickly and costs a heart. Glimmer is back at the start, and your stars are safe.",
+    smash: "Crack! Glimmer is glass: hitting something hard at top speed costs a heart. Watch for the red glow and turn gently, or land in snow.",
+    frozen: "Glimmer froze solid in the snow and lost a heart. When the frost ring fills, shake the globe!",
+    time: ""
+  };
+  var LOST_TEXT = {
+    holly: ["Out of hearts!", "The holly got Glimmer three times. Bury it in snow first, then roll across."],
+    smash: ["Cracked!", "Glimmer hit something hard once too often. Turn gently near walls and glass, or land in soft snow."],
+    frozen: ["Frozen solid!", "Glimmer was packed in snow too long. Shake the globe as soon as the frost ring starts to fill."],
+    time: ["Time's up!", "The snow settled before Glimmer reached the wreath. Look for a quicker route."]
+  };
   var conversations = [
     ["The wreath is dark. Did we forget to light it?", "Roll over every star. That will wake it up!"],
     ["I swear there was a star under that drift.", "Give the globe a shake. Watch for a flash of gold."],
@@ -2692,12 +4124,12 @@
     ["Can we eat our way through that gate?", "Save me a crumb! Get a running start and smash through."],
     ["I can see a way out of the inner ring.", "Wait! Collect the stars in here first. We can't roll back in."],
     ["That's enough snow to bury the whole village.", "Shake it loose, but leave some snow on the holly."],
-    ["One last wreath, Ivy. Ready?", "Together, Rose. Let's light up the valley!"]
+    ["The whole village is watching, Ivy. Ready?", "Together, Rose. Let's light up the valley!"]
   ];
   function startLevel(i) {
     const level = LEVELS[i];
     if (!level) return;
-    const lines = conversations[i];
+    const lines = conversations[i] ?? (level.talk ? [level.talk.rose, level.talk.ivy] : void 0);
     const retry = i === game.levelIndex && game.mode !== "menu";
     $("roseLine").textContent = lines?.[0] ?? level.name;
     $("ivyLine").textContent = lines?.[1] ?? hintFor(i);
@@ -2705,17 +4137,21 @@
     game.mode = "play";
     game.paused = false;
     game.winAnim = 0;
+    game.lostAnim = 0;
+    game.tickSec = 0;
     game.popIn = 1e-3;
+    ballTrail.points.length = 0;
     game.parts = [];
     sim.load(level, i + 1);
     input.targetTheta = 0;
     input.omega = 0;
-    chat.startLevel(i, lines, retry);
+    chat.startLevel(i, lines, retry, level.talk && { text: level.talk.glimmer, mood: level.talk.mood });
     showOverlay(null);
     toast(hintFor(i), 7e3, true);
     snapshot();
   }
   function toMenu() {
+    menuChapter = chapterOf(game.mode === "menu" ? Math.min(progress.unlocked, LEVELS.length) - 1 : game.levelIndex);
     game.mode = "menu";
     game.paused = false;
     sim.load(DEMO, 99);
@@ -2741,8 +4177,8 @@
     $(id === "oPause" ? "pauseChat" : "app").appendChild($("guides"));
     $("target").hidden = !!id;
     chat.setVisible(!id && game.mode === "play");
-    if (id === "oDone" || id === "oPause") {
-      $(id === "oDone" ? "doneArt" : "pauseArt").setAttribute("src", "assets/globe-" + (game.levelIndex + 1) + ".svg");
+    if (id === "oDone" || id === "oPause" || id === "oLost") {
+      $(id === "oDone" ? "doneArt" : id === "oLost" ? "lostArt" : "pauseArt").setAttribute("src", "assets/globe-" + (game.levelIndex + 1) + ".svg");
     }
     $("pads").style.display = id ? "none" : "flex";
     $("bPause").style.display = id ? "none" : "grid";
@@ -2754,12 +4190,21 @@
     for (let k = 0; k < 3; k++) s += FLAKE.replace("<svg", `<svg class="${k < n ? "" : "off"}"`);
     return `<span class="${cls}">${s}</span>`;
   }
+  function chapterOf(i) {
+    return Math.max(0, CHAPTERS.findIndex((c) => i >= c.first && i < c.first + c.count));
+  }
+  var menuChapter = 0;
   function renderLevels() {
     const lit = LEVELS.filter((_, i) => progress.best[i] != null).length;
     $("collection").textContent = `${lit} of ${LEVELS.length} globes lit`;
     const current = Math.min(progress.unlocked - 1, LEVELS.length - 1);
-    $("levels").innerHTML = LEVELS.map((L2, i) => {
-      const best = progress.best[i], locked = i >= progress.unlocked;
+    const ch = CHAPTERS[menuChapter], ids = Array.from({ length: ch.count }, (_, k) => ch.first + k);
+    const litHere = ids.filter((i) => progress.best[i] != null).length;
+    $("chName").innerHTML = `<small>Chapter ${menuChapter + 1} of ${CHAPTERS.length}</small><b>${ch.name}</b><small>${litHere} / ${ch.count} lit</small>`;
+    $("chPrev").disabled = menuChapter === 0;
+    $("chNext").disabled = menuChapter === CHAPTERS.length - 1;
+    $("levels").innerHTML = ids.map((i) => {
+      const L2 = LEVELS[i], best = progress.best[i], locked = i >= progress.unlocked;
       return `<button class="lv${i === current ? " cur" : ""}" data-i="${i}"${locked ? " disabled" : ""} aria-label="Globe ${i + 1}: ${L2.name}"><img src="assets/globe-${i + 1}.svg" alt="" width="52" height="52"><b>${i + 1}</b><small>${L2.name}</small>${best != null ? flakesHtml(rating(i, best)) : ""}</button>`;
     }).join("");
     $("bPlay").textContent = progress.unlocked > 1 ? `Continue: globe ${Math.min(progress.unlocked, LEVELS.length)}` : "Play first globe";
@@ -2770,8 +4215,9 @@
     if (prev == null || t < prev) progress.best[i] = t;
     progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, i + 2));
     saveProgress(progress);
-    const last2 = i === LEVELS.length - 1;
-    $("doneTitle").textContent = last2 ? "Every globe is glowing. Merry Christmas!" : `Globe ${i + 1} lit!`;
+    const last2 = i === LEVELS.length - 1, ch = CHAPTERS[chapterOf(i)], chapterDone = !last2 && i === ch.first + ch.count - 1;
+    $("doneTitle").textContent = last2 ? "Every globe is glowing. Merry Christmas!" : chapterDone ? `${ch.name} complete!` : `Globe ${i + 1} lit!`;
+    $("bNext").textContent = chapterDone ? `On to ${CHAPTERS[chapterOf(i + 1)].name}` : "Next globe";
     $("achievement").textContent = level.name + "  \xB7  " + (prev == null ? "First clear" : t < prev ? "New personal best!" : rating(i, t) + " / 3 flakes");
     $("doneFlakes").setAttribute("aria-label", rating(i, t) + " of 3 flakes");
     $("doneFlakes").innerHTML = flakesHtml(rating(i, t), "big");
@@ -2784,13 +4230,24 @@
     showOverlay("oDone");
     snapshot();
   }
+  function showLost() {
+    const S = sim.S, cause = S.lostCause ?? "holly", [title, text] = LOST_TEXT[cause];
+    $("lostTitle").textContent = title;
+    $("lostText").textContent = text;
+    $("lostStats").textContent = `Globe ${game.levelIndex + 1}  \xB7  ${S.stars.filter((st) => st.taken).length}/${S.stars.length} stars  \xB7  ${fmt(S.time)}`;
+    chat.lost(cause);
+    game.mode = "lost";
+    game.lostAnim = 0;
+    showOverlay("oLost");
+    snapshot();
+  }
   function setPause(p) {
     if (game.mode !== "play") return;
     game.paused = p;
     if (p) {
       $("pauseHint").textContent = `Globe ${game.levelIndex + 1}: ${LEVELS[game.levelIndex].name}. ${hintFor(game.levelIndex)}`;
-      const { stars, time } = sim.S;
-      $("pauseStats").textContent = stars.filter((star) => star.taken).length + "/" + stars.length + " stars  \xB7  " + fmt(time) + " elapsed  \xB7  " + fmt(LEVELS[game.levelIndex].par) + " target";
+      const { stars, time, lives, limit } = sim.S;
+      $("pauseStats").textContent = stars.filter((star) => star.taken).length + "/" + stars.length + " stars  \xB7  " + "\u2665".repeat(lives) + "  \xB7  " + fmt(time) + (limit ? " of " + fmt(limit) : " elapsed") + "  \xB7  " + fmt(LEVELS[game.levelIndex].par) + " target";
       showOverlay("oPause");
     } else showOverlay(null);
   }
@@ -2835,12 +4292,14 @@
       else if (k === "r" || k === "R") startLevel(game.levelIndex);
       else if (k === "h" || k === "H") toast(hintFor(game.levelIndex), 6e3);
     }
+    if (game.mode === "lost" && (k === "r" || k === "R")) startLevel(game.levelIndex);
     if (k === "Escape" || k === "p" || k === "P") setPause(!game.paused);
     if (k === "m" || k === "M") {
       setMusicOn(!isMusicOn());
       applySoundUi();
     }
     if (k === "Enter" && game.mode === "menu" && document.activeElement === document.body) $("bPlay").click();
+    if (game.mode === "menu" && (k === "[" || k === "]" || k === "PageUp" || k === "PageDown")) turnChapter(k === "[" || k === "PageUp" ? -1 : 1);
   });
   addEventListener("keyup", (e) => {
     if (LEFT_KEYS.has(e.key) && input.keyDir < 0) input.keyDir = 0;
@@ -2924,6 +4383,21 @@
     sfx("click");
     startLevel(Math.min(progress.unlocked, LEVELS.length) - 1);
   });
+  function turnChapter(d) {
+    const next = Math.max(0, Math.min(CHAPTERS.length - 1, menuChapter + d));
+    if (next === menuChapter) return;
+    menuChapter = next;
+    sfx("click");
+    renderLevels();
+  }
+  $("chPrev").addEventListener("click", () => {
+    initAudio();
+    turnChapter(-1);
+  });
+  $("chNext").addEventListener("click", () => {
+    initAudio();
+    turnChapter(1);
+  });
   $("levels").addEventListener("click", (e) => {
     const b = e.target.closest(".lv");
     if (!b || b.disabled) return;
@@ -2940,6 +4414,11 @@
   });
   $("bAgain").addEventListener("click", () => startLevel(game.levelIndex));
   $("bDoneLevels").addEventListener("click", toMenu);
+  $("bRetry").addEventListener("click", () => {
+    initAudio();
+    startLevel(game.levelIndex);
+  });
+  $("bLostLevels").addEventListener("click", toMenu);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
       if (playing()) setPause(true);
@@ -2966,6 +4445,7 @@
     }
   }
   function update(dt) {
+    if (game.mode === "play" && game.paused) return;
     game.animT += dt;
     const S = sim.S;
     if (game.toastT > 0) {
@@ -2990,6 +4470,8 @@
       }
       turnGlobe(dt);
       sim.step(dt);
+      if (S.ball.alive) ballTrail.add(S.ball.x, S.ball.y, game.animT);
+      else ballTrail.points.length = 0;
       if (game.popIn > 0) {
         game.popIn += dt;
         if (game.popIn > 0.4) game.popIn = 0;
@@ -3003,6 +4485,15 @@
           if (Math.random() < 0.6) burst(ex.x, ex.y, 2, ["#ffe08a", "#ffffff", "#7fe0a8"], 30, 0.8, 1.2);
         }
         if (game.winAnim > 1.2) finishLevel();
+      } else if (S.status === "lost") {
+        game.lostAnim += dt;
+        if (game.lostAnim > 1.4) showLost();
+      } else if (S.limit) {
+        const sec = Math.ceil(S.limit - S.time);
+        if (sec <= 10 && sec !== game.tickSec) {
+          game.tickSec = sec;
+          sfx("tick");
+        }
       }
     } else {
       sim.step(dt);
@@ -3044,10 +4535,11 @@
     if (n === 6) acc = 0;
     if (playing()) {
       const target = $("target");
-      const i = game.levelIndex, t = sim.S.time, par = LEVELS[i].par;
-      const n2 = rating(i, t);
-      const label = n2 === 1 ? "\u2744  Finish the globe" : "\u2744".repeat(n2) + "  \xB7  " + fmt(Math.ceil((n2 === 3 ? par : par * 1.8) - t)) + " left";
+      const i = game.levelIndex, t = sim.S.time, par = LEVELS[i].par, limit = sim.S.limit;
+      const n2 = rating(i, t), urgent = !!limit && limit - t <= 30;
+      const label = urgent || n2 === 1 && limit ? "\u231B  " + fmt(Math.max(0, Math.ceil(limit - t))) + " until the snow settles" : n2 === 1 ? "\u2744  Finish the globe" : "\u2744".repeat(n2) + "  \xB7  " + fmt(Math.ceil((n2 === 3 ? par : par * 1.8) - t)) + " left";
       if (target.textContent !== label) target.textContent = label;
+      target.classList.toggle("urgent", urgent);
     }
     renderer.render({ ...game, mood: chat.mood, talk: chat.talk });
     requestAnimationFrame(frame);

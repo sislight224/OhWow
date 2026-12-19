@@ -1,6 +1,7 @@
+import { ballTrail } from './effects';
 import { createSim } from '../core/sim';
-import type { SimEvent } from '../core/types';
-import { DEMO, LEVELS, rating } from '../levels';
+import type { DeathCause, SimEvent } from '../core/types';
+import { CHAPTERS, DEMO, LEVELS, rating } from '../levels';
 import * as audio from './audio';
 import { Chat, GLIMMER_ICON } from './chat';
 import { $, fmt, type HotData } from './dom';
@@ -10,7 +11,7 @@ import { loadAudioPrefs, loadProgress, saveAudioPrefs, saveProgress } from './st
 const STEP = 1 / 60;
 /** Fastest the globe turns, radians per second. */
 const MAXW = 2.4;
-const OVERLAYS = ['oMenu', 'oPause', 'oDone'] as const;
+const OVERLAYS = ['oMenu', 'oPause', 'oDone', 'oLost'] as const;
 type OverlayId = (typeof OVERLAYS)[number];
 
 const canvas = $<HTMLCanvasElement>('c');
@@ -31,7 +32,12 @@ const game = {
   blinkT: 3,
   toastT: 0,
   demoShakeT: 5,
-  firstPop: true,
+  /** Hazards already explained this session. */
+  explained: new Set<DeathCause>(),
+  /** Clock for the pause between losing a run and its card, 0 when idle. */
+  lostAnim: 0,
+  /** Last whole second of the countdown that ticked. */
+  tickSec: 0,
   parts: [] as Particle[],
 };
 const input = { keyDir: 0, padDir: 0, omega: 0, targetTheta: 0, dragging: false, lastAng: 0 };
@@ -91,10 +97,14 @@ function onSimEvent(e: SimEvent): void {
     case 'die':
       audio.sfx('die');
       burst(e.x, e.y, 26, ['#e0313b', '#ff8a8a', '#f2c14e', '#ffffff'], 45, 1.0, 1.6);
-      if (game.firstPop) {
-        toast('Pop! Holly is prickly. Glimmer is back at the start, and your stars are safe.', 3500);
-        game.firstPop = false;
+      if (e.lives > 0 && !game.explained.has(e.cause)) {
+        game.explained.add(e.cause);
+        toast(POP_HELP[e.cause] + ` ${e.lives} ${e.lives === 1 ? 'heart' : 'hearts'} left.`, 5000);
       }
+      break;
+    case 'lost':
+      audio.sfx('lose');
+      game.lostAnim = 0.001;
       break;
     case 'respawn': game.popIn = 0.001; audio.sfx('click'); break;
     case 'bump': audio.sfx('bump', e.impact); break;
@@ -108,6 +118,21 @@ function onSimEvent(e: SimEvent): void {
   chat.event(e);
 }
 
+/** Explained the first time each hazard costs a heart. */
+const POP_HELP: Record<DeathCause, string> = {
+  holly: 'Pop! Holly is prickly and costs a heart. Glimmer is back at the start, and your stars are safe.',
+  smash: 'Crack! Glimmer is glass: hitting something hard at top speed costs a heart. Watch for the red glow and turn gently, or land in snow.',
+  frozen: 'Glimmer froze solid in the snow and lost a heart. When the frost ring fills, shake the globe!',
+  time: '',
+};
+
+const LOST_TEXT: Record<DeathCause, readonly [string, string]> = {
+  holly: ['Out of hearts!', 'The holly got Glimmer three times. Bury it in snow first, then roll across.'],
+  smash: ['Cracked!', 'Glimmer hit something hard once too often. Turn gently near walls and glass, or land in soft snow.'],
+  frozen: ['Frozen solid!', 'Glimmer was packed in snow too long. Shake the globe as soon as the frost ring starts to fill.'],
+  time: ["Time's up!", 'The snow settled before Glimmer reached the wreath. Look for a quicker route.'],
+};
+
 // ---------- flow ----------
 
 const conversations = [
@@ -118,13 +143,13 @@ const conversations = [
   ["Can we eat our way through that gate?", "Save me a crumb! Get a running start and smash through."],
   ["I can see a way out of the inner ring.", "Wait! Collect the stars in here first. We can't roll back in."],
   ["That's enough snow to bury the whole village.", "Shake it loose, but leave some snow on the holly."],
-  ["One last wreath, Ivy. Ready?", "Together, Rose. Let's light up the valley!"]
+  ["The whole village is watching, Ivy. Ready?", "Together, Rose. Let's light up the valley!"]
 ];
 
 function startLevel(i: number): void {
   const level = LEVELS[i];
   if (!level) return;
-  const lines = conversations[i];
+  const lines = conversations[i] ?? (level.talk ? [level.talk.rose, level.talk.ivy] : undefined);
   const retry = i === game.levelIndex && game.mode !== 'menu';
   $('roseLine').textContent = lines?.[0] ?? level.name;
   $('ivyLine').textContent = lines?.[1] ?? hintFor(i);
@@ -132,17 +157,22 @@ function startLevel(i: number): void {
   game.mode = 'play';
   game.paused = false;
   game.winAnim = 0;
+  game.lostAnim = 0;
+  game.tickSec = 0;
   game.popIn = 0.001;
+  ballTrail.points.length = 0;
   game.parts = [];
   sim.load(level, i + 1);
   input.targetTheta = 0; input.omega = 0;
-  chat.startLevel(i, lines, retry);
+  chat.startLevel(i, lines, retry, level.talk && { text: level.talk.glimmer, mood: level.talk.mood });
   showOverlay(null);
   toast(hintFor(i), 7000, true);
   snapshot();
 }
 
 function toMenu(): void {
+  // Open on the chapter of the globe just played, or else of the newest unlocked globe.
+  menuChapter = chapterOf(game.mode === 'menu' ? Math.min(progress.unlocked, LEVELS.length) - 1 : game.levelIndex);
   game.mode = 'menu'; game.paused = false;
   sim.load(DEMO, 99);
   renderLevels();
@@ -165,8 +195,8 @@ function showOverlay(id: OverlayId | null): void {
   $(id === 'oPause' ? 'pauseChat' : 'app').appendChild($('guides'));
   $('target').hidden = !!id;
   chat.setVisible(!id && game.mode === 'play');
-  if (id === 'oDone' || id === 'oPause') {
-    $(id === 'oDone' ? 'doneArt' : 'pauseArt').setAttribute('src', 'assets/globe-' + (game.levelIndex + 1) + '.svg');
+  if (id === 'oDone' || id === 'oPause' || id === 'oLost') {
+    $(id === 'oDone' ? 'doneArt' : id === 'oLost' ? 'lostArt' : 'pauseArt').setAttribute('src', 'assets/globe-' + (game.levelIndex + 1) + '.svg');
   }
   $('pads').style.display = id ? 'none' : 'flex';
   $('bPause').style.display = id ? 'none' : 'grid';
@@ -180,12 +210,23 @@ function flakesHtml(n: number, cls = 'flakes'): string {
   return `<span class="${cls}">${s}</span>`;
 }
 
+/** The chapter a globe belongs to. */
+function chapterOf(i: number): number {
+  return Math.max(0, CHAPTERS.findIndex((c) => i >= c.first && i < c.first + c.count));
+}
+let menuChapter = 0;
+
 function renderLevels(): void {
   const lit = LEVELS.filter((_, i) => progress.best[i] != null).length;
   $('collection').textContent = `${lit} of ${LEVELS.length} globes lit`;
   const current = Math.min(progress.unlocked - 1, LEVELS.length - 1);
-  $('levels').innerHTML = LEVELS.map((L, i) => {
-    const best = progress.best[i], locked = i >= progress.unlocked;
+  const ch = CHAPTERS[menuChapter]!, ids = Array.from({ length: ch.count }, (_, k) => ch.first + k);
+  const litHere = ids.filter((i) => progress.best[i] != null).length;
+  $('chName').innerHTML = `<small>Chapter ${menuChapter + 1} of ${CHAPTERS.length}</small><b>${ch.name}</b><small>${litHere} / ${ch.count} lit</small>`;
+  $<HTMLButtonElement>('chPrev').disabled = menuChapter === 0;
+  $<HTMLButtonElement>('chNext').disabled = menuChapter === CHAPTERS.length - 1;
+  $('levels').innerHTML = ids.map((i) => {
+    const L = LEVELS[i]!, best = progress.best[i], locked = i >= progress.unlocked;
     return `<button class="lv${i === current ? ' cur' : ''}" data-i="${i}"${locked ? ' disabled' : ''} aria-label="Globe ${i + 1}: ${L.name}">` +
       `<img src="assets/globe-${i + 1}.svg" alt="" width="52" height="52"><b>${i + 1}</b><small>${L.name}</small>${best != null ? flakesHtml(rating(i, best)) : ''}</button>`;
   }).join('');
@@ -198,8 +239,9 @@ function finishLevel(): void {
   if (prev == null || t < prev) progress.best[i] = t;
   progress.unlocked = Math.max(progress.unlocked, Math.min(LEVELS.length, i + 2));
   saveProgress(progress);
-  const last = i === LEVELS.length - 1;
-  $('doneTitle').textContent = last ? 'Every globe is glowing. Merry Christmas!' : `Globe ${i + 1} lit!`;
+  const last = i === LEVELS.length - 1, ch = CHAPTERS[chapterOf(i)]!, chapterDone = !last && i === ch.first + ch.count - 1;
+  $('doneTitle').textContent = last ? 'Every globe is glowing. Merry Christmas!' : chapterDone ? `${ch.name} complete!` : `Globe ${i + 1} lit!`;
+  $('bNext').textContent = chapterDone ? `On to ${CHAPTERS[chapterOf(i + 1)]!.name}` : 'Next globe';
   $('achievement').textContent = level.name + '  ·  ' +
     (prev == null ? 'First clear' : t < prev ? 'New personal best!' : rating(i, t) + ' / 3 flakes');
   $('doneFlakes').setAttribute('aria-label', rating(i, t) + ' of 3 flakes');
@@ -214,14 +256,27 @@ function finishLevel(): void {
   snapshot();
 }
 
+function showLost(): void {
+  const S = sim.S, cause = S.lostCause ?? 'holly', [title, text] = LOST_TEXT[cause];
+  $('lostTitle').textContent = title;
+  $('lostText').textContent = text;
+  $('lostStats').textContent = `Globe ${game.levelIndex + 1}  ·  ${S.stars.filter((st) => st.taken).length}/${S.stars.length} stars  ·  ${fmt(S.time)}`;
+  chat.lost(cause);
+  game.mode = 'lost';
+  game.lostAnim = 0;
+  showOverlay('oLost');
+  snapshot();
+}
+
 function setPause(p: boolean): void {
   if (game.mode !== 'play') return;
   game.paused = p;
   if (p) {
     $('pauseHint').textContent = `Globe ${game.levelIndex + 1}: ${LEVELS[game.levelIndex]!.name}. ${hintFor(game.levelIndex)}`;
-    const { stars, time } = sim.S;
+    const { stars, time, lives, limit } = sim.S;
     $('pauseStats').textContent = stars.filter(star => star.taken).length + '/' + stars.length +
-      ' stars  ·  ' + fmt(time) + ' elapsed  ·  ' + fmt(LEVELS[game.levelIndex]!.par) + ' target';
+      ' stars  ·  ' + '♥'.repeat(lives) + '  ·  ' + fmt(time) + (limit ? ' of ' + fmt(limit) : ' elapsed') +
+      '  ·  ' + fmt(LEVELS[game.levelIndex]!.par) + ' target';
     showOverlay('oPause');
   } else showOverlay(null);
 }
@@ -262,9 +317,11 @@ addEventListener('keydown', (e) => {
     else if (k === 'r' || k === 'R') startLevel(game.levelIndex);
     else if (k === 'h' || k === 'H') toast(hintFor(game.levelIndex), 6000);
   }
+  if (game.mode === 'lost' && (k === 'r' || k === 'R')) startLevel(game.levelIndex);
   if (k === 'Escape' || k === 'p' || k === 'P') setPause(!game.paused);
   if (k === 'm' || k === 'M') { audio.setMusicOn(!audio.isMusicOn()); applySoundUi(); }
   if (k === 'Enter' && game.mode === 'menu' && document.activeElement === document.body) $('bPlay').click();
+  if (game.mode === 'menu' && (k === '[' || k === ']' || k === 'PageUp' || k === 'PageDown')) turnChapter(k === '[' || k === 'PageUp' ? -1 : 1);
 });
 addEventListener('keyup', (e) => {
   if (LEFT_KEYS.has(e.key) && input.keyDir < 0) input.keyDir = 0;
@@ -319,6 +376,15 @@ $('pS').addEventListener('pointerdown', (e) => { e.preventDefault(); audio.initA
 $('bPause').addEventListener('click', () => { audio.initAudio(); setPause(true); });
 $('bSound').addEventListener('click', () => { audio.initAudio(); audio.setMuted(!audio.isMuted()); applySoundUi(); });
 $('bPlay').addEventListener('click', () => { audio.initAudio(); audio.sfx('click'); startLevel(Math.min(progress.unlocked, LEVELS.length) - 1); });
+function turnChapter(d: number): void {
+  const next = Math.max(0, Math.min(CHAPTERS.length - 1, menuChapter + d));
+  if (next === menuChapter) return;
+  menuChapter = next;
+  audio.sfx('click');
+  renderLevels();
+}
+$('chPrev').addEventListener('click', () => { audio.initAudio(); turnChapter(-1); });
+$('chNext').addEventListener('click', () => { audio.initAudio(); turnChapter(1); });
 $('levels').addEventListener('click', (e) => {
   const b = (e.target as Element).closest<HTMLButtonElement>('.lv');
   if (!b || b.disabled) return;
@@ -331,6 +397,8 @@ $('bLevels').addEventListener('click', toMenu);
 $('bNext').addEventListener('click', () => { audio.initAudio(); startLevel(Math.min(LEVELS.length - 1, game.levelIndex + 1)); });
 $('bAgain').addEventListener('click', () => startLevel(game.levelIndex));
 $('bDoneLevels').addEventListener('click', toMenu);
+$('bRetry').addEventListener('click', () => { audio.initAudio(); startLevel(game.levelIndex); });
+$('bLostLevels').addEventListener('click', toMenu);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     if (playing()) setPause(true);
@@ -363,6 +431,7 @@ function turnGlobe(dt: number): void {
 }
 
 function update(dt: number): void {
+  if (game.mode === 'play' && game.paused) return;
   game.animT += dt;
   const S = sim.S;
   if (game.toastT > 0) {
@@ -381,6 +450,8 @@ function update(dt: number): void {
     if (chat.typing) { input.keyDir = 0; input.padDir = 0; return; }
     turnGlobe(dt);
     sim.step(dt);
+    if (S.ball.alive) ballTrail.add(S.ball.x, S.ball.y, game.animT);
+    else ballTrail.points.length = 0;
     if (game.popIn > 0) { game.popIn += dt; if (game.popIn > 0.4) game.popIn = 0; }
     if (S.status === 'won') {
       game.winAnim += dt;
@@ -391,6 +462,13 @@ function update(dt: number): void {
         if (Math.random() < 0.6) burst(ex.x, ex.y, 2, ['#ffe08a', '#ffffff', '#7fe0a8'], 30, 0.8, 1.2);
       }
       if (game.winAnim > 1.2) finishLevel();
+    } else if (S.status === 'lost') {
+      game.lostAnim += dt;
+      if (game.lostAnim > 1.4) showLost();
+    } else if (S.limit) {
+      // Tick through the last ten seconds.
+      const sec = Math.ceil(S.limit - S.time);
+      if (sec <= 10 && sec !== game.tickSec) { game.tickSec = sec; audio.sfx('tick'); }
     }
   } else {
     sim.step(dt);
@@ -422,11 +500,13 @@ function frame(now: number): void {
   if (n === 6) acc = 0;
   if (playing()) {
     const target = $('target');
-    const i = game.levelIndex, t = sim.S.time, par = LEVELS[i]!.par;
-    const n = rating(i, t);
-    const label = n === 1 ? '❄  Finish the globe' :
+    const i = game.levelIndex, t = sim.S.time, par = LEVELS[i]!.par, limit = sim.S.limit;
+    const n = rating(i, t), urgent = !!limit && limit - t <= 30;
+    const label = urgent || (n === 1 && limit) ? '⌛  ' + fmt(Math.max(0, Math.ceil(limit - t))) + ' until the snow settles' :
+      n === 1 ? '❄  Finish the globe' :
       '❄'.repeat(n) + '  ·  ' + fmt(Math.ceil((n === 3 ? par : par * 1.8) - t)) + ' left';
     if (target.textContent !== label) target.textContent = label;
+    target.classList.toggle('urgent', urgent);
   }
   renderer.render({ ...game, mood: chat.mood, talk: chat.talk });
   requestAnimationFrame(frame);

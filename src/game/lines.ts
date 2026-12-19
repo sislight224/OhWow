@@ -1,6 +1,7 @@
 // Everything Glimmer, Rose and Ivy say, and the replies the player can pick.
 // {name} is the player's name (or "friend"), {left} the stars still to find.
 
+import type { DeathCause } from '../core/types';
 import type { Mood } from './render';
 
 export type Speaker = 'glimmer' | 'rose' | 'ivy';
@@ -41,7 +42,7 @@ export const LEVEL_OPENERS: readonly Line[] = [
   { text: 'A gingerbread gate. I can smash it if we go fast enough!', mood: 'wow' },
   { text: "Bells! Let's make this globe ring, {name}.", mood: 'happy' },
   { text: "That's a lot of snow up there. Gulp.", mood: 'scared' },
-  { text: "Last globe, {name}. Let's make it shine.", mood: 'love' },
+  { text: "The whole village is watching, {name}. Let's make it shine.", mood: 'love' },
 ];
 
 export const AMBIENT: Record<string, readonly Line[]> = {
@@ -55,7 +56,12 @@ export const AMBIENT: Record<string, readonly Line[]> = {
   boing: L('happy', 'Boing!', 'Wheee, candy!', 'Bouncy bouncy!'),
   break: L('happy', 'Crunch! Smashed it!', 'Sorry, gingerbread!', 'Crumbs everywhere!'),
   shake: L('wow', 'Whoa, snowstorm!', "Brrr, everything's swirly!", 'Shake shake shake!', 'Wheee, flurries!'),
-  fast: L('wow', 'Wheeeee!', 'Too fast, too fast!', "I'm flying!"),
+  fast: L('scared', 'Too fast! I might crack!', "Slow down! I'm made of glass!", 'Eek! Gently, gently!', 'If I hit the glass like this... crunch!'),
+  smash: L('ouch', 'Crack! Too hard, too hard!', 'Ow! Glass and walls do NOT mix.', "I'm made of glass, remember? Gently!", 'Crunch. That was me. Gentler next time?'),
+  frozen: L('sleepy', 'Brrr... I froze solid in there.', 'Too long in the snow. My nose is an icicle!', 'Frozen bauble! Shake me out sooner next time.'),
+  freezing: L('scared', "I'm freezing in here! Shake the globe!", "So cold... can't... move... Shake me out!", 'Brrr! Dig me out, {name}!'),
+  lastLife: L('scared', 'Last heart, {name}. Careful now!', "That's my last heart! Slow and steady.", 'One heart left. No pressure. Lots of pressure.'),
+  hurry: L('wow', 'The snow is settling! Hurry, {name}!', "Thirty seconds! Let's roll!", 'Quick, quick! Time is nearly up!'),
   stuck: L('scared', "Mmmf! It's dark in here!", 'Snow in my eyes! Shake me out?', "Is it night already? Oh. I'm buried."),
   idle: L('sleepy', 'Hello? Anyone turning?', 'I could nap in this snow...', "Just admiring the view. It's nice in here.", 'Hum de hum...'),
   danger: L('scared', 'Eek! Holly!', 'Careful, careful!', 'Pointy leaves! Pointy leaves!'),
@@ -148,6 +154,10 @@ export const CHIPS: Record<Context, readonly Chip[]> = {
 
 export const GUIDES: Record<string, readonly [Speaker, readonly string[]]> = {
   pop: ['rose', ['Ooh! That looked prickly.', 'Up you get, Glimmer!', 'Holly 1, Glimmer 0. Rematch!']],
+  smash: ['rose', ['Ouch! I heard that from out here.', 'Gentle turns! Glimmer is only glass.']],
+  frozen: ['ivy', ['Shake sooner next time. Snow packs tight.', 'Poor Glimmer. A shake would have dug it out.']],
+  lastLife: ['ivy', ['One heart left. Take your time.', 'Steady now. Small turns.']],
+  hurry: ['rose', ['Quick! The snow is nearly settled!', 'Go go go!']],
   open: ['ivy', ['All the stars! The wreath is open.', 'Lovely work, you two.']],
   stuck: ['ivy', ['A shake will dig Glimmer out!', 'Shake the globe. The snow will fly.']],
   joke: ['rose', ['Ha! Glimmer, that was awful. Tell another!', 'I groaned. That means it was good.']],
@@ -165,6 +175,15 @@ export const GUIDE_REPLIES: Record<'rose' | 'ivy', readonly string[]> = {
 // ---------- the end of a globe ----------
 
 export const DONE_CHIPS: readonly Chip[] = [{ say: 'High five!', intent: 'highfive' }, { say: 'You were brave', intent: 'brave' }];
+
+/** Glimmer on the card after a run is lost, by what ended it. */
+export const LOST_LINES: Record<DeathCause, readonly string[]> = {
+  holly: ['Holly 3, Glimmer 0. Rematch?', "Those leaves are sharp! Snow first, then we roll. Again?", "Ow. Let's cover that holly in snow this time, {name}."],
+  smash: ["I'm a bauble, not a bowling ball! Gentle turns this time?", 'Crack, crack, crack. Let me polish up and try again.', "Too many bumps! Let's land in the soft snow next time."],
+  frozen: ['I turned into a snowball! Shake me out sooner, okay?', 'Brrr. Warm me up with another go, {name}?'],
+  time: ['The snow settled before we got there. One more try?', "Out of time! I know a quicker way. Probably. Let's see!"],
+};
+export const LOST_CHIPS: readonly Chip[] = [{ say: 'Sorry, Glimmer!', intent: 'sorry' }, { say: "We've got this!", intent: 'cheer' }];
 
 // ---------- understanding typed messages ----------
 

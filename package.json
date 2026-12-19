@@ -9,7 +9,8 @@
     "watch": "npm run build -- --watch",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm run build",
-    "check:levels": "esbuild scripts/check-levels.ts --bundle --platform=node --format=cjs --log-level=warning | node -"
+    "check:levels": "esbuild scripts/check-levels.ts --bundle --platform=node --format=cjs --log-level=warning | node -",
+    "icons": "esbuild scripts/make-icons.ts --bundle --platform=node --format=cjs --log-level=warning | node -"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

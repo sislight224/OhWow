@@ -1,9 +1,11 @@
+import { atmosphere, ballTrail } from './effects';
 import { BR, CX, CY, DX, DY, H, N, W } from '../core/constants';
+import { FREEZE_TIME, LIVES, SMASH, SMASH_WARN } from '../core/sim';
 import type { Ball, Sim, Vec } from '../core/types';
 import { LEVELS } from '../levels';
 import { fmt } from './dom';
 
-export type Mode = 'menu' | 'play' | 'done';
+export type Mode = 'menu' | 'play' | 'done' | 'lost';
 /** Glimmer's facial expression. */
 export type Mood = 'smile' | 'happy' | 'love' | 'wow' | 'ouch' | 'dizzy' | 'sleepy' | 'scared';
 
@@ -60,6 +62,14 @@ function context2d(c: HTMLCanvasElement): CanvasRenderingContext2D {
   const g = c.getContext('2d');
   if (!g) throw new Error('Canvas 2D is not available');
   return g;
+}
+
+function heartPath(g: CanvasRenderingContext2D, x: number, y: number, r: number): void {
+  g.beginPath();
+  g.moveTo(x, y + r * 0.9);
+  g.bezierCurveTo(x - r * 1.5, y - r * 0.1, x - r * 0.7, y - r * 1.25, x, y - r * 0.45);
+  g.bezierCurveTo(x + r * 0.7, y - r * 1.25, x + r * 1.5, y - r * 0.1, x, y + r * 0.9);
+  g.closePath();
 }
 
 function starPath(g: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number): void {
@@ -280,6 +290,7 @@ export class Renderer {
       g.globalAlpha = a * 0.25; g.beginPath(); g.arc(l.x, l.y, 10, 0, 7); g.fill();
     }
     g.globalAlpha = 1;
+    atmosphere(g, this.Wd, this.Hd, t, v.mode === 'menu');
     this.drawBase();
     const shakeX = v.globeShake > 0 ? (Math.random() - 0.5) * v.globeShake * R * 0.08 : 0;
     const shakeY = v.globeShake > 0 ? (Math.random() - 0.5) * v.globeShake * R * 0.05 : 0;
@@ -309,6 +320,8 @@ export class Renderer {
         g.strokeStyle = '#fff2b0'; g.lineWidth = 0.4; g.stroke();
         g.restore();
       }
+      ballTrail.draw(g, t, BR * 1.45);
+      if (S.ball.alive && S.status === 'play') this.drawPeril(S.ball, t);
       if (S.ball.alive || S.status === 'won') this.drawBall(S.ball, v);
       else if (S.respawnT > 0) {
         g.globalAlpha = 0.5 + Math.sin(t * 12) * 0.3; g.strokeStyle = '#ffe08a'; g.lineWidth = 0.5;
@@ -379,13 +392,23 @@ export class Renderer {
       return;
     }
     const n = S.stars.length, ss = Math.max(5, R * 0.032), lineY = y0 + h * 0.72;
-    const tw = n * ss * 2.6, timeW = R * 0.2, start = gcx - (tw + timeW) / 2 + ss;
+    const tw = n * ss * 2.6, timeW = R * 0.2, hw = LIVES * ss * 2.3, start = gcx - (tw + timeW + hw) / 2 + ss;
     S.stars.forEach((st, k) => {
       starPath(g, start + k * ss * 2.6, lineY, ss, 0);
       g.fillStyle = st.taken ? '#8a1020' : 'rgba(74,26,10,0.25)'; g.fill();
     });
-    g.fillStyle = '#4a1a0a'; g.font = `800 ${Math.max(12, R * 0.055)}px Nunito, sans-serif`; g.textAlign = 'left';
-    g.fillText(fmt(S.time), start + tw - ss * 0.5, lineY + 1);
+    // In the last half minute the clock counts down to the time limit, in red.
+    const left = S.limit ? S.limit - S.time : Infinity, hurry = left <= 30 && S.status === 'play';
+    g.fillStyle = hurry ? (Math.floor(left * 2) % 2 ? '#c8102e' : '#8a1020') : '#4a1a0a';
+    g.font = `800 ${Math.max(12, R * 0.055)}px Nunito, sans-serif`; g.textAlign = 'left';
+    g.fillText(hurry ? fmt(Math.max(0, Math.ceil(left))) : fmt(S.time), start + tw - ss * 0.5, lineY + 1);
+    // Lives as hearts; the one just lost fades out.
+    const hx = start + tw - ss * 0.5 + timeW + ss * 0.6;
+    for (let k = 0; k < LIVES; k++) {
+      heartPath(g, hx + k * ss * 2.3, lineY, ss * 0.95);
+      g.fillStyle = k < S.lives ? '#c8102e' : 'rgba(74,26,10,0.22)'; g.fill();
+      if (k < S.lives) { g.strokeStyle = '#ffd7a0'; g.lineWidth = 1; g.stroke(); }
+    }
     // Shake charges as two snowflakes.
     for (let k = 0; k < 2; k++) {
       const x = gcx + (k ? 1 : -1) * R * 0.74, y = gcy + R * 1.26, full = S.charge >= k + 1, part = Math.min(1, Math.max(0, S.charge - k));
@@ -423,6 +446,25 @@ export class Renderer {
       for (let k = 0; k < 6; k++) { const a = t * 1.5 + k * 1.047; g.fillRect(Math.cos(a) * (r - 2.4) - 0.4, Math.sin(a) * (r - 2.4) - 0.4, 0.8, 0.8); }
     }
     g.restore();
+  }
+
+  /** Warnings around Glimmer: a red glow when it is fast enough to crack, a frost ring while it is freezing in snow. */
+  private drawPeril(b: Ball, t: number): void {
+    const g = this.ctx, S = this.sim.S, speed = Math.hypot(b.vx, b.vy);
+    if (speed > SMASH_WARN) {
+      const k = Math.min(1, (speed - SMASH_WARN) / (SMASH - SMASH_WARN));
+      const rg = g.createRadialGradient(b.x, b.y, BR * 0.8, b.x, b.y, BR * 2.6);
+      rg.addColorStop(0, `rgba(255,70,60,${0.25 + k * 0.45})`); rg.addColorStop(1, 'rgba(255,70,60,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(b.x, b.y, BR * 2.6, 0, 7); g.fill();
+    }
+    if (S.buried > 0.6) {
+      const k = Math.min(1, S.buried / FREEZE_TIME);
+      g.lineWidth = 0.9; g.lineCap = 'round';
+      g.strokeStyle = 'rgba(200,235,255,0.35)';
+      g.beginPath(); g.arc(b.x, b.y, BR + 1.6, 0, 7); g.stroke();
+      g.strokeStyle = k > 0.6 && Math.sin(t * 14) > 0 ? '#ffffff' : '#7fd4ff';
+      g.beginPath(); g.arc(b.x, b.y, BR + 1.6, -Math.PI / 2 - S.theta, -Math.PI / 2 - S.theta + k * Math.PI * 2); g.stroke();
+    }
   }
 
   /** Glimmer: a red bauble whose cap and band roll, with an upright face that looks where it is going. */

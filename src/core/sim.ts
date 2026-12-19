@@ -1,10 +1,18 @@
 import { BR, CX, CY, Cell, DX, DY, GR, H, N, W, type CellType } from './constants';
-import type { Ball, BuildApi, EmitFn, GravityInfo, SceneDef, Sim, SimState, Vec } from './types';
+import type { Ball, BuildApi, DeathCause, EmitFn, GravityInfo, SceneDef, Sim, SimState, Vec } from './types';
 
 const G = 165;
 const MAXV = 150;
 /** Impact speed that crumbles gingerbread. */
 const GBREAK = 55;
+/** Lives Glimmer has in each run of a globe. */
+export const LIVES = 3;
+/** Impact speed into something hard that cracks Glimmer. Snow and candy cushion the blow. */
+export const SMASH = 146;
+/** Speed above which Glimmer warns it is going too fast. */
+export const SMASH_WARN = 112;
+/** Seconds Glimmer can stay stuck deep in snow before it freezes. */
+export const FREEZE_TIME = 7;
 const { EMPTY, SNOW, WALL, ICE, CANDY, HOLLY, GINGER, GLASS, BALL } = Cell;
 const MAP_CELLS: Readonly<Record<string, CellType>> = { '#': WALL, '*': SNOW, I: ICE, B: CANDY, H: HOLLY, G: GINGER };
 
@@ -41,6 +49,7 @@ export function createSim(emit: EmitFn = () => {}): Sim {
   const S: SimState = {
     theta: 0, ball: newBall(64, 20, false), stars: [], exit: null, exitOpen: false, flakes: [], time: 0,
     status: 'demo', charge: 2, frame: 0, snowMoved: 0, def: null, start: { x: 64, y: 20 }, pops: 0, respawnT: 0,
+    lives: LIVES, limit: 0, buried: 0, lostCause: null,
   };
   let stamp = 1;
 
@@ -100,6 +109,7 @@ export function createSim(emit: EmitFn = () => {}): Sim {
     S.time = 0;
     S.status = def.demo ? 'demo' : 'play';
     S.charge = 2; S.theta = 0; S.frame = 0; S.pops = 0; S.respawnT = 0;
+    S.lives = LIVES; S.limit = def.limit ?? 0; S.buried = 0; S.lostCause = null;
   }
 
   /** Mark (or unmark) the cells under the ball so snow flows around it. */
@@ -266,7 +276,7 @@ export function createSim(emit: EmitFn = () => {}): Sim {
             dx = b.x - (x + 0.5); dy = b.y - (y + 0.5); d = Math.hypot(dx, dy) || 1; pen = 0.6;
           } else pen = BR - d;
           const ux = dx / d, uy = dy / d;
-          if (t === HOLLY && pen > 0.25) holly = true;
+          if (t === HOLLY && pen > 0.04) holly = true; // Any real touch pops; only a graze is forgiven.
           b.x += ux * pen; b.y += uy * pen; ax += ux * pen; ay += uy * pen; types |= 1 << t;
         }
       }
@@ -277,7 +287,7 @@ export function createSim(emit: EmitFn = () => {}): Sim {
       }
     }
     if (!types) return 0;
-    if (holly) { die(); return types; }
+    if (holly) { die('holly'); return types; }
     const L = Math.hypot(ax, ay);
     if (L < 1e-6) return types;
     const nx = ax / L, ny = ay / L, vn = b.vx * nx + b.vy * ny;
@@ -292,6 +302,8 @@ export function createSim(emit: EmitFn = () => {}): Sim {
         }
       }
       const candy = (types & (1 << CANDY)) !== 0;
+      // A glass bauble cracks on a hard enough hit, unless snow or candy cushions it.
+      if (impact > SMASH && !candy && !(types & (1 << SNOW))) { die('smash'); return types; }
       const e = candy ? 1 : 0.22;
       b.vx -= (1 + e) * vn * nx; b.vy -= (1 + e) * vn * ny;
       if (candy && impact > 6) { b.vx += nx * 42; b.vy += ny * 42; emit({ type: 'boing', impact }); }
@@ -305,17 +317,45 @@ export function createSim(emit: EmitFn = () => {}): Sim {
     return types;
   }
 
-  /** Holly pop: Glimmer reappears at the start shortly, keeping collected stars. */
-  function die(): void {
+  /**
+   * Glimmer pops: it costs a life, and Glimmer reappears at the start shortly, keeping collected stars.
+   * With no lives left the run is lost.
+   */
+  function die(cause: DeathCause): void {
     const b = S.ball;
     if (S.status !== 'play' || !b.alive) return;
-    b.alive = false; S.respawnT = 1.1; S.pops++;
-    emit({ type: 'die', x: b.x, y: b.y });
+    b.alive = false; S.pops++; S.lives--; S.buried = 0;
+    emit({ type: 'die', x: b.x, y: b.y, cause, lives: S.lives });
+    if (S.lives <= 0) lose(cause);
+    else S.respawnT = 1.1;
+  }
+
+  function lose(cause: DeathCause): void {
+    if (S.status !== 'play') return;
+    S.status = 'lost'; S.lostCause = cause; S.respawnT = 0;
+    emit({ type: 'lost', cause });
+  }
+
+  /** Track how long Glimmer has been stuck, packed in snow; too long and it freezes. */
+  function checkBuried(b: Ball, dt: number): void {
+    const cx = Math.round(b.x), cy = Math.round(b.y), r0 = (BR + 0.6) ** 2, r1 = (BR + 2.6) ** 2;
+    let ring = 0, snow = 0, solid = 0;
+    for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
+      const d2 = dx * dx + dy * dy, x = cx + dx, y = cy + dy;
+      if (d2 < r0 || d2 > r1 || x < 0 || y < 0 || x >= W || y >= H) continue;
+      ring++;
+      const t = cells[y * W + x]!;
+      if (t === SNOW) snow++;
+      else if (t !== EMPTY && t !== BALL) solid++;
+    }
+    const packed = ring > 0 && (snow + solid) / ring > 0.9 && snow / ring > 0.4 && Math.hypot(b.vx, b.vy) < 12;
+    S.buried = packed ? S.buried + dt : Math.max(0, S.buried - dt * 2);
+    if (S.buried >= FREEZE_TIME) die('frozen');
   }
 
   function respawn(): void {
     const b = S.ball, st = S.start;
-    b.x = st.x; b.y = st.y; b.vx = 0; b.vy = 0; b.spinRate = 0; b.alive = true;
+    b.x = st.x; b.y = st.y; b.vx = 0; b.vy = 0; b.spinRate = 0; b.alive = true; S.buried = 0;
     for (let y = Math.floor(st.y - 6); y <= st.y + 6; y++) for (let x = Math.floor(st.x - 6); x <= st.x + 6; x++) {
       if (x < 0 || y < 0 || x >= W || y >= H) continue;
       const i = y * W + x;
@@ -347,6 +387,8 @@ export function createSim(emit: EmitFn = () => {}): Sim {
     }
     b.ground = touched;
     if (!touched) b.spinRate *= 0.995;
+    checkBuried(b, dt);
+    if (!b.alive) return;
     for (const st of S.stars) {
       if (!st.taken && Math.hypot(st.x - b.x, st.y - b.y) < BR + 3.2) {
         st.taken = true;
@@ -363,7 +405,10 @@ export function createSim(emit: EmitFn = () => {}): Sim {
 
   function step(dt: number): void {
     S.frame++;
-    if (S.status === 'play') S.time += dt;
+    if (S.status === 'play') {
+      S.time += dt;
+      if (S.limit && S.time >= S.limit) lose('time');
+    }
     S.charge = Math.min(2, S.charge + dt / 2.5);
     S.snowMoved = stepSand();
     stepFlakes(dt);

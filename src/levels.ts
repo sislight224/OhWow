@@ -1,9 +1,14 @@
 import { Cell } from './core/constants';
 import type { Level, SceneDef } from './core/types';
+import { CANDY_WORKSHOP } from './chapters/candy';
+import { GINGER_TOWN } from './chapters/ginger';
+import { SUMMIT } from './chapters/summit';
+import { VILLAGE } from './chapters/village';
+import { WOODS } from './chapters/woods';
 
 const { EMPTY, SNOW, WALL, ICE, CANDY, HOLLY, GINGER } = Cell;
 
-export const LEVELS: readonly Level[] = [
+const LEVEL_DEFS: readonly Level[] = [
   {
     name: 'First Snowfall', par: 25,
     hint: 'Turn the globe with ← → or A D, or drag around it. Gather every star, then roll into the wreath.',
@@ -191,7 +196,7 @@ export const LEVELS: readonly Level[] = [
   },
   {
     name: 'Silent Night', par: 100,
-    hint: 'The last globe. Everything you have learned, all at once. Merry Christmas, Glimmer.',
+    hint: 'Everything you have learned so far, all at once. The whole village is watching, Glimmer.',
     map: [
       '................................',
       '................................',
@@ -227,6 +232,23 @@ export const LEVELS: readonly Level[] = [
       '...........##########...........',
     ],
   },
+];
+
+/** Seconds allowed for a globe: three times par, and never under two and a half minutes. */
+export function timeLimit(par: number): number {
+  return Math.max(150, Math.ceil((par * 3) / 30) * 30);
+}
+
+export const LEVELS: readonly Level[] = [...LEVEL_DEFS, ...VILLAGE, ...WOODS, ...CANDY_WORKSHOP, ...GINGER_TOWN, ...SUMMIT]
+  .map((l) => ({ ...l, limit: l.limit ?? timeLimit(l.par) }));
+
+/** The globes come in chapters of ten, each with its own theme. */
+export const CHAPTERS: readonly { name: string; first: number; count: number }[] = [
+  { name: 'Village Green', first: 0, count: 10 },
+  { name: 'Frosted Woods', first: 10, count: 10 },
+  { name: 'Candy Workshop', first: 20, count: 10 },
+  { name: 'Gingerbread Town', first: 30, count: 10 },
+  { name: 'Starlit Summit', first: 40, count: 10 },
 ];
 
 /** The title-screen scene: a snowy village with a tree, and no ball. */

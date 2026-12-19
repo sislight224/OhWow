@@ -1,5 +1,7 @@
 // Solvability check: a bot plays each level many times by turning the globe at random,
 // and reports which stars and exits it reached and how often it won.
+// It plays with endless lives and no time limit, so it can show every part is reachable;
+// "fair" counts the wins a player would have got, within 3 lives and the level's time limit.
 //
 // Usage: npm run check:levels -- [levels] [runs] [seconds] [speed]
 //   levels   comma-separated indexes, or "all" (default all)
@@ -7,7 +9,8 @@
 //   seconds  time limit per attempt (default 120)
 //   speed    turning speed factor; lower plays more carefully (default 1)
 
-import { createSim } from '../src/core/sim';
+import { createSim, LIVES } from '../src/core/sim';
+import type { DeathCause } from '../src/core/types';
 import { LEVELS } from '../src/levels';
 
 const [levelArg = 'all', runsArg = '20', secsArg = '120', speedArg = '1'] = process.argv.slice(2);
@@ -22,12 +25,14 @@ LEVELS.forEach((level, li) => {
   const probe = createSim();
   probe.load(level, 1);
   const starHits: number[] = probe.S.stars.map(() => 0);
-  let exitHits = 0, wins = 0, pops = 0;
+  let exitHits = 0, wins = 0, fair = 0, pops = 0;
+  const causes: Record<DeathCause, number> = { holly: 0, smash: 0, frozen: 0, time: 0 };
   const times: number[] = [];
   for (let run = 0; run < RUNS; run++) {
-    const sim = createSim();
+    const sim = createSim((e) => { if (e.type === 'die') causes[e.cause]++; });
     sim.load(level, li + 1);
     const S = sim.S;
+    S.lives = Infinity; S.limit = 0;
     let omega = 0, segT = 0, exitSeen = false;
     const seen = new Set<number>();
     for (let f = 0; f < SECS * 60; f++) {
@@ -41,7 +46,11 @@ LEVELS.forEach((level, li) => {
       sim.step(DT);
       S.stars.forEach((s, i) => { if (s.taken) seen.add(i); });
       if (S.exit && S.ball.alive && Math.hypot(S.exit.x - S.ball.x, S.exit.y - S.ball.y) < 7) exitSeen = true;
-      if (S.status === 'won') { wins++; times.push(Math.round(S.time)); break; }
+      if (S.status === 'won') {
+        wins++; times.push(Math.round(S.time));
+        if (S.pops < LIVES && S.time <= (level.limit ?? Infinity)) fair++;
+        break;
+      }
     }
     seen.forEach((i) => starHits[i]!++);
     if (exitSeen) exitHits++;
@@ -51,7 +60,7 @@ LEVELS.forEach((level, li) => {
   if (unreached) failed = true;
   console.log(
     `${String(li + 1).padStart(2)} ${level.name.padEnd(17)} stars ${starHits.join('/')} of ${RUNS} | exit ${exitHits} | ` +
-    `wins ${wins} | pops/run ${(pops / RUNS).toFixed(1)}${times.length ? ` | median win ${times.sort((a, b) => a - b)[times.length >> 1]}s` : ''}` +
+    `wins ${wins} fair ${fair} | pops/run ${(pops / RUNS).toFixed(1)} (h${causes.holly} s${causes.smash} f${causes.frozen})${times.length ? ` | median win ${times.sort((a, b) => a - b)[times.length >> 1]}s` : ''}` +
     (unreached ? '  << something never reached' : ''),
   );
 });

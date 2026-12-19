@@ -1,6 +1,6 @@
 // Everything is synthesised with Web Audio: an original music-box waltz and the sound effects.
 
-export type SfxName = 'star' | 'open' | 'win' | 'die' | 'bump' | 'boing' | 'break' | 'shake' | 'click' | 'chirp' | 'send';
+export type SfxName = 'star' | 'open' | 'win' | 'die' | 'bump' | 'boing' | 'break' | 'shake' | 'click' | 'chirp' | 'send' | 'lose' | 'tick';
 
 interface Graph {
   ac: AudioContext;
@@ -153,5 +153,9 @@ export function sfx(name: SfxName, v = 0): void {
       break;
     }
     case 'send': tone(g, 660, t, 0.08, 'sine', 0.07); tone(g, 990, t + 0.06, 0.1, 'sine', 0.06); break;
+    // The run is lost: a slow, falling bell line.
+    case 'lose': [79, 76, 72, 67, 64].forEach((m, k) => bell(g, mtof(m), t + k * 0.22, 0.15, g.sfx, 1.6)); break;
+    // The last seconds of the time limit.
+    case 'tick': tone(g, 1500, t, 0.05, 'square', 0.025); break;
   }
 }
