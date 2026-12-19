@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" stroke-linecap="round" stroke-linejoin="round">
+<defs><linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fff2aa"/><stop offset="1" stop-color="#e59930"/></linearGradient><radialGradient id="sky" cy=".8" r=".8"><stop stop-color="#41969b"/><stop offset="1" stop-color="#122343"/></radialGradient><clipPath id="glass"><circle cx="32" cy="30" r="26"/></clipPath></defs>
+<circle cx="32" cy="30" r="27" fill="url(#sky)" stroke="#bdebf6" stroke-width="2"/>
+<g clip-path="url(#glass)"><path stroke="#fff" stroke-width="2" stroke-dasharray=".2 8" d="M9 28L32 6 55 28 35 49 8 36Z"/><path fill="#bd602b" stroke="#ffca82" stroke-width="3" d="M16 48V29A16 16 0 0 1 48 29V48H38V30a6 6 0 0 0-12 0V48Z"/><path fill="none" stroke="white" stroke-width="4" stroke-dasharray="1 7" d="M21 44V29a11 11 0 0 1 22 0V44"/>
+<path fill="#efffff" d="M4 44Q16 40 32 45T60 41V60H4Z"/><path fill="none" stroke="white" opacity=".7" stroke-width="3" d="M11 24Q14 14 23 11"/></g>
+<path fill="#8c3840" stroke="url(#gold)" stroke-width="3" d="M15 51H49L53 59H11Z"/></svg>

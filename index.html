@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Glimmer: a snowglobe adventure</title>
+<meta name="claude:search" content="A Christmas physics puzzle game played inside a snowglobe. You turn the globe to change gravity, rolling a little glass bauble named Glimmer through pouring snow to collect stars and reach a glowing wreath, while avoiding holly, breaking gingerbread and bouncing off candy canes. Pixel snow in a glass globe on a wooden base, set in a crimson toy-shop window. A tilt maze and falling-sand game in one.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<script>{const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@600;800&display=swap';document.head.appendChild(l);}</script>
+<style>
+:root{color-scheme:dark;--velvet:#6a1020;--deep:#3d0812;--gold:#f2c14e;--pine:#1f5a45;--ink:#fff6e8;--muted:#f0d9c4}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--deep);color:var(--ink);font:16px/1.5 Nunito,system-ui,sans-serif;overflow:hidden}
+#app{position:fixed;inset:0;user-select:none;-webkit-user-select:none}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer}
+.icon{position:absolute;top:12px;width:44px;height:44px;border-radius:50%;border:2px solid rgba(242,193,78,.55);background:rgba(40,6,12,.55);display:grid;place-items:center;padding:0}
+.icon svg{width:22px;height:22px;fill:none;stroke:var(--gold);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.icon:focus-visible,.btn:focus-visible,.lv:focus-visible,.pad:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#bPause{left:12px}#bSound{right:12px}
+#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);max-width:min(560px,calc(100% - 128px));background:rgba(30,5,10,.78);border:1px solid rgba(242,193,78,.45);border-radius:14px;padding:8px 16px;font-size:15px;text-align:center;opacity:0;transition:opacity .4s;pointer-events:none}
+#toast.on{opacity:1}
+#pads{position:absolute;left:0;right:0;bottom:10px;display:flex;justify-content:center;gap:14px;pointer-events:none}
+.pad{pointer-events:auto;width:62px;height:62px;border-radius:50%;border:2px solid rgba(242,193,78,.6);background:rgba(40,6,12,.6);display:grid;place-items:center;padding:0;touch-action:none}
+.pad svg{width:30px;height:30px;fill:none;stroke:var(--ink);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.pad.mid{width:74px;height:62px;border-radius:31px}
+.pad.mid span{font-weight:800;font-size:14px;letter-spacing:.02em}
+.pad:active,.pad.down{background:rgba(242,193,78,.3)}
+.overlay{position:absolute;inset:0;display:none;align-items:center;justify-content:center;padding:16px;background:radial-gradient(ellipse at center,rgba(30,4,10,.35),rgba(30,4,10,.75))}
+.overlay.on{display:flex}
+.card{width:min(520px,100%);max-height:calc(100% - 8px);overflow:auto;background:linear-gradient(#5b0d1b,#3e0812);border:2px solid var(--gold);border-radius:22px;padding:22px 22px 20px;box-shadow:0 18px 60px rgba(0,0,0,.55);text-align:center}
+h1,h2{font-family:'Mountains of Christmas',cursive;font-weight:700;line-height:1.05;margin:0;color:var(--gold)}
+h1{font-size:clamp(44px,9vw,64px)}
+h2{font-size:clamp(34px,7vw,46px)}
+.sub{margin:6px 0 16px;color:var(--muted);font-size:16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 22px;border-radius:23px;border:2px solid var(--gold);background:var(--gold);color:#3a0810;font-weight:800;font-size:17px;margin:4px}
+.btn.ghost{background:transparent;color:var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:16px 0 10px}
+.lv{min-height:64px;border-radius:14px;border:2px solid rgba(242,193,78,.5);background:rgba(0,0,0,.18);padding:6px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
+.lv b{font-size:20px;line-height:1}
+.lv small{font-size:13px;color:var(--muted);line-height:1.1}
+.lv.cur{border-color:#fff;background:rgba(242,193,78,.16)}
+.lv:disabled{opacity:.38;cursor:default}
+.flakes{display:inline-flex;gap:2px;height:14px}
+.flakes svg{width:13px;height:13px;stroke:var(--gold);stroke-width:2;fill:none}
+.flakes svg.off{stroke:rgba(255,255,255,.25)}
+.how{font-size:14px;color:var(--muted);margin:10px 0 0;line-height:1.55}
+.how kbd{font:inherit;font-weight:800;color:var(--ink);background:rgba(0,0,0,.25);border-radius:6px;padding:0 6px}
+.big{display:flex;justify-content:center;gap:6px;margin:10px 0 6px}
+.big svg{width:44px;height:44px;stroke:var(--gold);stroke-width:2.2;fill:none}
+.big svg.off{stroke:rgba(255,255,255,.2)}
+.stats{display:flex;justify-content:center;gap:22px;margin:4px 0 14px;font-size:15px;color:var(--muted)}
+.stats b{display:block;font-size:24px;color:var(--ink)}
+@media(max-width:420px){.card{padding:18px 14px}.grid{gap:6px}#toast{font-size:14px;padding:6px 12px}}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+
+/* Winter stationery */
+:root{--gold:#ffdb87;--muted:#e7ddd2}
+.overlay{background:radial-gradient(ellipse,#34081966,#210615bb);backdrop-filter:blur(5px)}
+.card{width:min(570px,100%);padding:26px 30px;border:1px solid #ffdb87;border-radius:26px;
+background:radial-gradient(ellipse at top,#94263a,transparent 58%),linear-gradient(#66132a,#390d1c);
+box-shadow:inset 0 0 0 5px #480d20,inset 0 0 0 6px #ffc97755,0 24px 70px #180411aa;
+scrollbar-width:thin;scrollbar-color:#c89458 transparent}
+.card:before,.collection{display:flex;align-items:center;justify-content:center;gap:12px;color:var(--gold);font-size:11px;font-weight:800;letter-spacing:.18em;text-transform:uppercase}
+.card:before{content:'✦  Snowglobe adventure  ✦';margin-bottom:7px}
+#oPause .card:before{content:'✦  Intermission  ✦'}
+#oDone .card:before{content:'✦  Globe complete  ✦'}
+h1,h2{color:#fff4d6;text-shadow:0 3px #540d20,0 0 24px #ffcb6333;font-family:'Mountains of Christmas',Georgia,serif}
+h1{font-size:clamp(48px,10vw,76px)}
+.sub{max-width:390px;margin:10px auto 16px;color:#fff1e3;text-wrap:balance}
+.btn,.icon,.pad,.lv{transition:filter .16s,transform .16s;touch-action:manipulation}
+.pad{touch-action:none}
+.btn{background:linear-gradient(#ffe8a6,#f3b94e);border:1px solid #ffedb3;box-shadow:0 4px #9c5323,0 7px 16px #26051066;color:#472013;min-height:48px}
+.btn:not(.ghost){display:flex;margin:8px auto 16px;width:min(100%,290px);gap:12px}
+.btn:not(.ghost):after{content:'➜'}
+.btn.ghost,.icon,.pad,#toast{background:linear-gradient(#234e48,#10332f);border:1px solid #eacd8eaa;color:#fff3d6;box-shadow:0 3px 0 #091e1d,0 6px 14px #17051055}
+#bSound{z-index:2}
+#toast{width:max-content;line-height:1.35}
+.pad.mid{width:90px}
+.pad.mid span{text-transform:uppercase;letter-spacing:.1em;color:var(--gold)}
+.pad.down,.pad:active{background:#417868}
+.collection:before,.collection:after{content:'';height:1px;background:#ffd98a55;flex:1}
+.grid{margin:12px 0 16px;gap:9px}
+.lv{position:relative;min-height:86px;background:#310d1baa;border:1px solid #ffd58e77;gap:5px}
+.lv b{font:700 24px Georgia;color:var(--gold)}
+.lv small{color:#fff0dc}
+.lv.cur{background:linear-gradient(#256355,#103b33);border-color:var(--gold);box-shadow:inset 0 0 0 3px #123a35, inset 0 0 0 4px #ffd78e44}
+.lv:disabled{opacity:1;border-color:#ffffff21;background:#260a1644}
+.lv:disabled :is(b,small){color:#d6b5b8}
+.lv:disabled:after,.lv:disabled:before{content:'';position:absolute;right:9px;top:13px;background:#cba9a8;width:9px;height:7px;border-radius:2px}
+.lv:disabled:before{top:8px;right:10px;width:5px;height:6px;border:1px solid #cba9a8;background:none;border-radius:5px}
+summary{cursor:pointer;color:var(--gold);font-weight:800;padding:5px}
+.how{margin:0}.how p{margin:6px auto}
+.big{margin:18px auto;filter:drop-shadow(0 0 8px #ffdc8455)}
+.stats{gap:0;background:#28071477;padding:14px 0;border-radius:16px;margin:18px 0}
+.stats div{flex:1;font-size:13px}
+.stats div+div{border-left:1px solid #ffd58444}
+.stats b{font-variant-numeric:tabular-nums;color:var(--gold)}
+@media(hover:hover){button:enabled:hover{filter:brightness(1.18);transform:translateY(-2px)}}
+button:enabled:active,.pad.down{transform:translateY(2px)}
+@media(max-width:700px),(max-height:660px){.overlay{padding:60px 10px 8px}.card{padding:18px 14px}.grid{gap:5px}.lv{min-height:74px}.lv small{font-size:12px}.btn.ghost{padding:0 13px;font-size:15px}.sub{font-size:14px}.lv:disabled:after,.lv:disabled:before{display:none}}
+@media(max-width:365px){.grid{grid-template-columns:repeat(2,1fr)}}
+@media(prefers-reduced-motion:reduce){button:is(.btn,.icon,.pad,.lv){transition:none}}
+.lv b{position:absolute;top:7px;left:8px;font:800 13px Nunito,sans-serif}
+.lv:disabled img{filter:saturate(.65);opacity:.83}
+@media(max-width:480px),(max-height:760px){.lv img{width:38px;height:38px}.lv b{left:4px;top:4px;font-size:11px}}
+
+#target{position:absolute;top:12px;left:50%;transform:translateX(-50%);pointer-events:none;
+ background:#230e1de8;border:1px solid #ffd88988;border-radius:24px;padding:0 16px;height:44px;
+ color:#ffe09b;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:42px}
+#toast.on + #target{visibility:hidden}
+.emblem{display:block;margin:10px auto;filter:drop-shadow(0 6px 14px #23041199)}
+.caption{margin:10px auto;color:#ffe4ac;font-weight:800}
+#oPause .card,#oDone .card{width:min(440px,100%)}
+#oDone .big{margin:8px auto;gap:14px}
+#doneFlakes>.big svg:nth-child(2){transform:scale(1.2)}
+#levels .lv{padding:10px 3px}
+.lv img{filter:drop-shadow(0 4px 5px #220815aa);transition:transform .22s}
+.lv:enabled:is(:hover,:focus-visible) img{transform:translateY(-3px) rotate(-6deg)}
+#oMenu .card{background:radial-gradient(ellipse at 50% 0,#a93245,transparent 53%),linear-gradient(#65122a,#300d1b)}
+#oMenu h1{letter-spacing:.025em}
+#oMenu .collection{margin-top:22px}
+#oMenu .how[open]{padding:5px 12px 10px;border-radius:14px;background:#28091888}
+@media(min-width:960px) and (min-height:570px){
+ #oMenu .card{width:min(920px,94%);display:grid;grid-template-columns:36% 1fr;column-gap:32px;align-content:center;padding:40px 36px}
+ #oMenu .card:before{grid-area:1/1;align-self:end}
+ #oMenu h1{grid-area:2/1;align-self:end}
+ #oMenu .sub{grid-area:3/1}
+ #oMenu #bPlay{grid-area:4/1;align-self:start}
+ #oMenu .collection{grid-area:1/2;margin:0}
+ #levels{grid-area:2/2/5/3;margin:14px 0 0}
+ #levels img{width:64px;height:64px}
+ #levels .lv{min-height:136px}
+ #oMenu .how{grid-area:5/1/6/3;margin-top:20px;border-top:1px solid #ffda862b;padding-top:10px}
+}
+@media(max-height:620px){.emblem{height:48px;width:48px}.stats{margin:8px 0;padding:6px 0}}
+@media(prefers-reduced-motion:no-preference){
+ .overlay.on .card{animation:arrive .28s ease-out}
+ @keyframes arrive{from{opacity:0;transform:translateY(12px)}}
+}
+@media(prefers-reduced-motion:reduce){.lv img{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="c" aria-label="Snowglobe game"></canvas>
+  <button class="icon" id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+  <button class="icon" id="bSound" aria-label="Sound on or off"><svg viewBox="0 0 24 24" id="sndIcon"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 8a5 5 0 0 1 0 8"/></svg></button>
+  <div id="toast" role="status"></div>
+  <div id="target" hidden></div>
+  <div id="pads">
+    <button class="pad" id="pL" aria-label="Turn globe left"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.4 5.7"/><path d="M4 5v7h7"/></svg></button>
+    <button class="pad mid" id="pS" aria-label="Shake globe"><span>Shake</span></button>
+    <button class="pad" id="pR" aria-label="Turn globe right"><svg viewBox="0 0 24 24" style="transform:scaleX(-1)"><path d="M4 12a8 8 0 1 1 2.4 5.7"/><path d="M4 5v7h7"/></svg></button>
+  </div>
+
+  <div class="overlay on" id="oMenu">
+    <div class="card">
+      <h1>Glimmer</h1>
+      <p class="sub">Tilt the globe to collect every star, then roll into the glowing wreath.</p>
+      <button class="btn" id="bPlay">Play</button>
+      <div class="collection" id="collection"></div><div class="grid" id="levels"></div>
+      <details class="how"><summary>How to play</summary>
+      <p>Drag or use <kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>A</kbd> <kbd>D</kbd> to turn. Tap Shake or press <kbd>Space</kbd> to shake. Press <kbd>R</kbd> to restart.</p>
+      <p>Snow makes holly safe. Hit gingerbread hard to break it and bounce off candy canes.</p></details>
+    </div>
+  </div>
+
+  <div class="overlay" id="oPause">
+    <div class="card">
+      <img class="emblem" id="pauseArt" alt="" width="86" height="86">
+      <h2>Paused</h2>
+      <p class="sub" id="pauseHint"></p>
+      <p class="caption" id="pauseStats"></p>
+      <button class="btn" id="bResume">Resume</button>
+      <button class="btn ghost" id="bRestart">Restart globe</button>
+      <button class="btn ghost" id="bLevels">All globes</button>
+    </div>
+  </div>
+
+  <div class="overlay" id="oDone">
+    <div class="card">
+      <img class="emblem" id="doneArt" alt="" width="86" height="86">
+      <h2 id="doneTitle">Globe lit!</h2>
+      <p class="caption" id="achievement"></p>
+      <div id="doneFlakes"></div>
+      <div class="stats"><div><b id="doneTime">0:00</b>your time</div><div><b id="doneBest">0:00</b>best</div><div><b id="donePar">0:00</b>three flakes</div></div>
+      <button class="btn" id="bNext">Next globe</button>
+      <button class="btn ghost" id="bAgain">Play again</button>
+      <button class="btn ghost" id="bDoneLevels">All globes</button>
+    </div>
+  </div>
+</div>
+
+<script src="dist/game.js"></script>
+</body>
+</html>
