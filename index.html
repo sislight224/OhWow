@@ -140,6 +140,62 @@ button:enabled:active,.pad.down{transform:translateY(2px)}
  @keyframes arrive{from{opacity:0;transform:translateY(12px)}}
 }
 @media(prefers-reduced-motion:reduce){.lv img{transition:none}}
+
+.guide{display:flex;align-items:center;gap:10px;text-align:left;font-size:15px;line-height:1.35}
+.guide img{width:66px;flex:none}
+.guide strong{display:block;color:var(--gold)}
+#guides{margin:12px auto}
+#app:has(#oPause.on) #guides{display:grid;gap:8px}
+@media(min-width:1050px) and (min-aspect-ratio: 3/2){
+ #app:not(:has(.overlay.on)) #guides{display:block}
+ #guides .guide{position:absolute;top:48%;transform:translateY(-50%);width:20%;max-width:270px;left:3%;display:block;text-align:center;background:linear-gradient(#242642ed,#111b33ee);border:1px solid #ffd493aa;border-radius:24px;padding:0 16px 22px;box-shadow:0 14px 30px #080e2a55;pointer-events:none}
+ #guides .guide+ .guide{left:auto;right:3%}
+ #guides img{width:75%;margin-top:-35%}
+ #guides strong{font:700 24px Georgia;margin-bottom:7px}
+}
+
+/* Talking with Glimmer, Rose and Ivy */
+.bubble{position:absolute;pointer-events:none;opacity:0;transition:opacity .2s;z-index:3;max-width:min(250px,72vw);
+ padding:7px 13px;border-radius:16px;font:800 14px/1.3 Nunito,system-ui,sans-serif;box-shadow:0 6px 16px #1a040c77}
+#say{left:0;top:0;background:#fff8ea;color:#3a1410;border:2px solid #ffd98a}
+#say.on{opacity:1}
+#say:after{content:'';position:absolute;left:var(--tail,50%);bottom:-8px;width:12px;height:12px;background:#fff8ea;
+ border:2px solid #ffd98a;border-width:0 2px 2px 0;transform:translateX(-50%) rotate(45deg)}
+#say.below:after{bottom:auto;top:-8px;border-width:2px 0 0 2px}
+#sayRest{color:transparent}
+#you{right:14px;bottom:134px;background:linear-gradient(#2f6e5f,#1b4c42);color:#fff6e3;border:1px solid #eacd8e99;
+ border-radius:16px 16px 4px 16px;transform:translateY(6px);transition:opacity .2s,transform .2s}
+#you.on{opacity:1;transform:none}
+#chat{position:absolute;left:0;right:0;bottom:84px;display:flex;justify-content:center;padding:0 10px;pointer-events:none}
+#chat[hidden],#chips[hidden],#talkForm[hidden]{display:none}
+#chips{display:flex;gap:6px;max-width:100%;overflow-x:auto;scrollbar-width:none;padding:3px 2px 6px;pointer-events:auto}
+#chips::-webkit-scrollbar{display:none}
+.chip{flex:none;height:34px;padding:0 13px;border-radius:17px;border:1px solid #eacd8eaa;background:#2a0b18e0;color:#fff3d6;
+ font:800 13.5px Nunito,system-ui,sans-serif;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;box-shadow:0 2px 0 #12040a}
+.chip:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.chip kbd{font:800 11px Nunito,sans-serif;color:var(--gold);border:1px solid #ffdb8766;border-radius:5px;padding:0 4px;line-height:15px}
+.chip.talk{padding:0 11px}
+.chip.talk svg{width:17px;height:17px;fill:none;stroke:var(--gold);stroke-width:2.2;stroke-linejoin:round}
+#talkForm{display:flex;gap:6px;width:min(440px,100%);pointer-events:auto}
+#talkIn{flex:1;height:38px;border-radius:19px;border:2px solid var(--gold);background:#fff8ea;color:#3a1410;padding:0 15px;font:800 15px Nunito,system-ui,sans-serif;user-select:text;-webkit-user-select:text}
+#talkIn:focus{outline:none;box-shadow:0 0 0 3px #ffdb8766}
+.chip.send{height:38px;background:linear-gradient(#ffe8a6,#f3b94e);color:#472013;border-color:#ffedb3}
+.chime{display:flex;align-items:center;gap:8px;text-align:left}
+.chime img{width:34px;height:34px;flex:none}
+.chime b{color:var(--gold)}
+.guide{transition:box-shadow .3s,border-color .3s}
+.guide.talking{border-color:#fff8;box-shadow:0 0 0 3px #ffd49366,0 14px 30px #080e2a55}
+.hello{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 8px;margin-top:10px;color:#ffe9c2;font-weight:800;font-size:14px}
+.hello .gl{width:24px;height:28px;flex:none}
+.hello small{flex-basis:100%;color:var(--gold);font-size:12px;letter-spacing:.08em;text-transform:uppercase}
+.donechat{display:flex;align-items:center;justify-content:center;gap:10px;max-width:380px;margin:4px auto 6px;text-align:left}
+.donechat .gl{width:34px;height:40px;flex:none}
+.donechat p{margin:0;background:#fff8ea;color:#3a1410;font-weight:800;font-size:14px;line-height:1.35;padding:8px 12px;border-radius:14px 14px 14px 4px}
+#doneChips{display:flex;justify-content:center;gap:6px;min-height:34px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-height:620px){.donechat p{font-size:13px;padding:6px 10px}}
+@media(max-width:480px){.chip{padding:0 10px;font-size:13px;gap:4px}.chip kbd{display:none}#chips{gap:5px}#chat{padding:0 6px}}
+@media(prefers-reduced-motion:reduce){.bubble,.guide{transition:none}}
 </style>
 </head>
 <body>
@@ -149,21 +205,33 @@ button:enabled:active,.pad.down{transform:translateY(2px)}
   <button class="icon" id="bSound" aria-label="Sound on or off"><svg viewBox="0 0 24 24" id="sndIcon"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 8a5 5 0 0 1 0 8"/></svg></button>
   <div id="toast" role="status"></div>
   <div id="target" hidden></div>
+  <div class="bubble" id="say" aria-hidden="true"><span id="sayText"></span><span id="sayRest"></span></div>
+  <div class="bubble" id="you" aria-hidden="true"></div>
+  <div class="sr" id="sr" aria-live="polite"></div>
+  <div hidden id="guides">
+    <div class="guide"><img src="assets/rose.svg" alt=""><div><strong>Rose</strong><span id="roseLine"></span></div></div>
+    <div class="guide"><img src="assets/ivy.svg" alt=""><div><strong>Ivy</strong><span id="ivyLine"></span></div></div>
+  </div>
   <div id="pads">
     <button class="pad" id="pL" aria-label="Turn globe left"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 1 2.4 5.7"/><path d="M4 5v7h7"/></svg></button>
     <button class="pad mid" id="pS" aria-label="Shake globe"><span>Shake</span></button>
     <button class="pad" id="pR" aria-label="Turn globe right"><svg viewBox="0 0 24 24" style="transform:scaleX(-1)"><path d="M4 12a8 8 0 1 1 2.4 5.7"/><path d="M4 5v7h7"/></svg></button>
   </div>
+  <div id="chat" hidden>
+    <div id="chips" role="group" aria-label="Talk to Glimmer"></div>
+    <form id="talkForm" hidden autocomplete="off"><input id="talkIn" maxlength="80" enterkeyhint="send" aria-label="Say something to Glimmer"><button class="chip send" type="submit">Send</button></form>
+  </div>
 
   <div class="overlay on" id="oMenu">
     <div class="card">
       <h1>Glimmer</h1>
-      <p class="sub">Tilt the globe to collect every star, then roll into the glowing wreath.</p>
+      <p class="sub">Tilt the globe to collect every star, then roll into the glowing wreath.<span class="hello" id="hello"></span></p>
       <button class="btn" id="bPlay">Play</button>
       <div class="collection" id="collection"></div><div class="grid" id="levels"></div>
       <details class="how"><summary>How to play</summary>
       <p>Drag or use <kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>A</kbd> <kbd>D</kbd> to turn. Tap Shake or press <kbd>Space</kbd> to shake. Press <kbd>R</kbd> to restart.</p>
-      <p>Snow makes holly safe. Hit gingerbread hard to break it and bounce off candy canes.</p></details>
+      <p>Snow makes holly safe. Hit gingerbread hard to break it and bounce off candy canes.</p>
+      <p>Glimmer talks back! Tap a reply or press <kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd>, or press <kbd>T</kbd> to type anything: say hi, ask for help or a joke, tell it your name. <kbd>C</kbd> quiets the chatter.</p></details>
     </div>
   </div>
 
@@ -171,7 +239,7 @@ button:enabled:active,.pad.down{transform:translateY(2px)}
     <div class="card">
       <img class="emblem" id="pauseArt" alt="" width="86" height="86">
       <h2>Paused</h2>
-      <p class="sub" id="pauseHint"></p>
+      <div id="pauseChat"></div><p class="sub" id="pauseHint"></p>
       <p class="caption" id="pauseStats"></p>
       <button class="btn" id="bResume">Resume</button>
       <button class="btn ghost" id="bRestart">Restart globe</button>
@@ -185,6 +253,8 @@ button:enabled:active,.pad.down{transform:translateY(2px)}
       <h2 id="doneTitle">Globe lit!</h2>
       <p class="caption" id="achievement"></p>
       <div id="doneFlakes"></div>
+      <div class="donechat"><svg class="gl" viewBox="0 0 40 46" aria-hidden="true"><rect x="15" y="2" width="10" height="7" rx="2" fill="#e0b445"/><circle cx="20" cy="27" r="17" fill="#d62f3c"/><path d="M5.6 36h28.8" stroke="#f2c14e" stroke-width="2.4"/><ellipse cx="12.5" cy="18.5" rx="5" ry="3" fill="#fff" opacity=".5" transform="rotate(-30 12.5 18.5)"/><circle cx="15.5" cy="25" r="2.3" fill="#2a0a10"/><circle cx="24.5" cy="25" r="2.3" fill="#2a0a10"/><path d="M16 29.5q4 3.5 8 0" stroke="#2a0a10" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg><p id="doneSay"></p></div>
+      <div id="doneChips"></div>
       <div class="stats"><div><b id="doneTime">0:00</b>your time</div><div><b id="doneBest">0:00</b>best</div><div><b id="donePar">0:00</b>three flakes</div></div>
       <button class="btn" id="bNext">Next globe</button>
       <button class="btn ghost" id="bAgain">Play again</button>

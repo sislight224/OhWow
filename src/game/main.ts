@@ -2,6 +2,7 @@ import { createSim } from '../core/sim';
 import type { SimEvent } from '../core/types';
 import { DEMO, LEVELS, rating } from '../levels';
 import * as audio from './audio';
+import { Chat, GLIMMER_ICON } from './chat';
 import { $, fmt, type HotData } from './dom';
 import { Renderer, type Mode, type Particle } from './render';
 import { loadAudioPrefs, loadProgress, saveAudioPrefs, saveProgress } from './storage';
@@ -43,12 +44,22 @@ function hintFor(i: number): string {
   return (coarsePointer && L.touchHint) || L.hint;
 }
 
-function toast(msg: string, ms = 4000): void {
+let toastIsHint = false;
+function toast(msg: string | Node, ms = 4000, hint = false): void {
   const t = $('toast');
-  t.textContent = msg;
+  if (typeof msg === 'string') t.textContent = msg; else t.replaceChildren(msg);
   t.classList.add('on');
   game.toastT = ms / 1000;
+  toastIsHint = hint;
 }
+
+const chat = new Chat({
+  sim, renderer, coarsePointer,
+  hint: () => hintFor(game.levelIndex),
+  par: () => LEVELS[game.levelIndex]?.par ?? 60,
+  toast: (content, ms) => toast(content, ms),
+  hintShowing: () => toastIsHint && game.toastT > 1,
+});
 
 function burst(x: number, y: number, n: number, colors: readonly string[], speed: number, life: number, size: number): void {
   for (let i = 0; i < n; i++) {
@@ -94,13 +105,29 @@ function onSimEvent(e: SimEvent): void {
       break;
     case 'shake': audio.sfx('shake'); game.globeShake = 0.45; break;
   }
+  chat.event(e);
 }
 
 // ---------- flow ----------
 
+const conversations = [
+  ["The wreath is dark. Did we forget to light it?", "Roll over every star. That will wake it up!"],
+  ["I swear there was a star under that drift.", "Give the globe a shake. Watch for a flash of gold."],
+  ["Those holly leaves look sharp.", "Flip the globe! A blanket of snow makes a safe bridge."],
+  ["That last bounce sent me flying!", "Aim before you hit the candy cane. Ice gives you very little grip."],
+  ["Can we eat our way through that gate?", "Save me a crumb! Get a running start and smash through."],
+  ["I can see a way out of the inner ring.", "Wait! Collect the stars in here first. We can't roll back in."],
+  ["That's enough snow to bury the whole village.", "Shake it loose, but leave some snow on the holly."],
+  ["One last wreath, Ivy. Ready?", "Together, Rose. Let's light up the valley!"]
+];
+
 function startLevel(i: number): void {
   const level = LEVELS[i];
   if (!level) return;
+  const lines = conversations[i];
+  const retry = i === game.levelIndex && game.mode !== 'menu';
+  $('roseLine').textContent = lines?.[0] ?? level.name;
+  $('ivyLine').textContent = lines?.[1] ?? hintFor(i);
   game.levelIndex = i;
   game.mode = 'play';
   game.paused = false;
@@ -109,8 +136,9 @@ function startLevel(i: number): void {
   game.parts = [];
   sim.load(level, i + 1);
   input.targetTheta = 0; input.omega = 0;
+  chat.startLevel(i, lines, retry);
   showOverlay(null);
-  toast(hintFor(i), 7000);
+  toast(hintFor(i), 7000, true);
   snapshot();
 }
 
@@ -118,6 +146,15 @@ function toMenu(): void {
   game.mode = 'menu'; game.paused = false;
   sim.load(DEMO, 99);
   renderLevels();
+  const hello = chat.menuHello(), helloEl = $('hello');
+  helloEl.innerHTML = GLIMMER_ICON;
+  helloEl.append(hello.text);
+  if (hello.title) {
+    const f = document.createElement('small');
+    f.textContent = `${hello.hearts}  ${hello.title}`;
+    f.setAttribute('aria-label', `You and Glimmer are ${hello.title}`);
+    helloEl.append(f);
+  }
   showOverlay('oMenu');
   snapshot();
 }
@@ -125,7 +162,9 @@ function toMenu(): void {
 function showOverlay(id: OverlayId | null): void {
   for (const o of OVERLAYS) $(o).classList.toggle('on', o === id);
   if (id) { $('toast').classList.remove('on'); game.toastT = 0; }
+  $(id === 'oPause' ? 'pauseChat' : 'app').appendChild($('guides'));
   $('target').hidden = !!id;
+  chat.setVisible(!id && game.mode === 'play');
   if (id === 'oDone' || id === 'oPause') {
     $(id === 'oDone' ? 'doneArt' : 'pauseArt').setAttribute('src', 'assets/globe-' + (game.levelIndex + 1) + '.svg');
   }
@@ -169,6 +208,7 @@ function finishLevel(): void {
   $('doneBest').textContent = fmt(progress.best[i]!);
   $('donePar').textContent = fmt(level.par);
   $('bNext').style.display = last ? 'none' : '';
+  chat.done({ rating: rating(i, t), pops: sim.S.pops, first: prev == null, best: prev != null && t < prev, last });
   game.mode = 'done';
   showOverlay('oDone');
   snapshot();
@@ -208,12 +248,17 @@ const SHAKE_KEYS = new Set([' ', 'ArrowUp', 'ArrowDown', 'w', 'W', 's', 'S']);
 const playing = (): boolean => game.mode === 'play' && !game.paused;
 
 addEventListener('keydown', (e) => {
+  // Typing to Glimmer: the reply box handles its own keys.
+  if (e.target instanceof HTMLInputElement) return;
   audio.initAudio();
   const k = e.key;
   if (playing()) {
-    if (LEFT_KEYS.has(k)) { input.keyDir = -1; e.preventDefault(); }
-    else if (RIGHT_KEYS.has(k)) { input.keyDir = 1; e.preventDefault(); }
-    else if (SHAKE_KEYS.has(k)) { if (!e.repeat) sim.shake(); e.preventDefault(); }
+    if (LEFT_KEYS.has(k)) { input.keyDir = -1; chat.noteInput(); e.preventDefault(); }
+    else if (RIGHT_KEYS.has(k)) { input.keyDir = 1; chat.noteInput(); e.preventDefault(); }
+    else if (SHAKE_KEYS.has(k)) { if (!e.repeat) sim.shake(); chat.noteInput(); e.preventDefault(); }
+    else if (k === '1' || k === '2' || k === '3') { if (!e.repeat) chat.pickChip(Number(k) - 1); }
+    else if (k === 't' || k === 'T' || (k === 'Enter' && document.activeElement === document.body)) { e.preventDefault(); chat.openTalk(); }
+    else if (k === 'c' || k === 'C') chat.toggleQuiet();
     else if (k === 'r' || k === 'R') startLevel(game.levelIndex);
     else if (k === 'h' || k === 'H') toast(hintFor(game.levelIndex), 6000);
   }
@@ -236,6 +281,7 @@ canvas.addEventListener('pointerdown', (e) => {
   audio.initAudio();
   if (!playing()) return;
   input.dragging = true;
+  chat.noteInput();
   input.lastAng = pointerPolar(e).a;
   input.targetTheta = sim.S.theta;
   try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
@@ -260,6 +306,7 @@ function holdPad(el: HTMLElement, dir: -1 | 1): void {
     e.preventDefault();
     audio.initAudio();
     input.padDir = dir;
+    chat.noteInput();
     el.classList.add('down');
     try { el.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   });
@@ -268,7 +315,7 @@ function holdPad(el: HTMLElement, dir: -1 | 1): void {
 }
 holdPad($('pL'), -1);
 holdPad($('pR'), 1);
-$('pS').addEventListener('pointerdown', (e) => { e.preventDefault(); audio.initAudio(); if (playing()) sim.shake(); });
+$('pS').addEventListener('pointerdown', (e) => { e.preventDefault(); audio.initAudio(); chat.noteInput(); if (playing()) sim.shake(); });
 $('bPause').addEventListener('click', () => { audio.initAudio(); setPause(true); });
 $('bSound').addEventListener('click', () => { audio.initAudio(); audio.setMuted(!audio.isMuted()); applySoundUi(); });
 $('bPlay').addEventListener('click', () => { audio.initAudio(); audio.sfx('click'); startLevel(Math.min(progress.unlocked, LEVELS.length) - 1); });
@@ -329,6 +376,9 @@ function update(dt: number): void {
     sim.step(dt);
   } else if (game.mode === 'play') {
     if (game.paused) return;
+    chat.update(dt);
+    // While the player types to Glimmer, the globe waits (and so does the clock).
+    if (chat.typing) { input.keyDir = 0; input.padDir = 0; return; }
     turnGlobe(dt);
     sim.step(dt);
     if (game.popIn > 0) { game.popIn += dt; if (game.popIn > 0.4) game.popIn = 0; }
@@ -378,7 +428,7 @@ function frame(now: number): void {
       '❄'.repeat(n) + '  ·  ' + fmt(Math.ceil((n === 3 ? par : par * 1.8) - t)) + ' left';
     if (target.textContent !== label) target.textContent = label;
   }
-  renderer.render(game);
+  renderer.render({ ...game, mood: chat.mood, talk: chat.talk });
   requestAnimationFrame(frame);
 }
 

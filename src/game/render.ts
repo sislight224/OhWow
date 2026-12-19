@@ -4,6 +4,8 @@ import { LEVELS } from '../levels';
 import { fmt } from './dom';
 
 export type Mode = 'menu' | 'play' | 'done';
+/** Glimmer's facial expression. */
+export type Mood = 'smile' | 'happy' | 'love' | 'wow' | 'ouch' | 'dizzy' | 'sleepy' | 'scared';
 
 export interface Particle extends Vec {
   vx: number;
@@ -26,6 +28,9 @@ export interface View {
   globeShake: number;
   blink: number;
   parts: readonly Particle[];
+  mood: Mood;
+  /** How far Glimmer's mouth is open while it speaks, 0..1. */
+  talk: number;
 }
 
 interface Light extends Vec { c: string; p: number }
@@ -126,12 +131,19 @@ export class Renderer {
     this.buf = new Uint32Array(this.img.data.buffer);
   }
 
+  /** A globe-space point in CSS pixels on screen, and one cell's size in pixels. */
+  toScreen(x: number, y: number): { x: number; y: number; cell: number } {
+    const th = this.sim.S.theta, c = Math.cos(th), s = Math.sin(th), dx = x - CX, dy = y - CY;
+    return { x: this.gcx + (dx * c - dy * s) * this.sc, y: this.gcy + (dx * s + dy * c) * this.sc, cell: this.sc };
+  }
+
   layout(): void {
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
     this.Wd = innerWidth; this.Hd = innerHeight;
     this.canvas.width = Math.round(this.Wd * this.dpr);
     this.canvas.height = Math.round(this.Hd * this.dpr);
-    const avail = this.Hd - 84;
+    // Keep the bottom clear for the turn pads and, above them, the reply chips.
+    const avail = this.Hd - 130;
     this.R = Math.max(60, Math.min(this.Wd * (this.Wd < 600 ? 0.465 : 0.44), (avail - 30) / 2.5));
     this.gcx = this.Wd / 2;
     this.gcy = Math.max(this.R + 64, (avail - 2.5 * this.R) / 2 + this.R + 30);
@@ -152,12 +164,55 @@ export class Renderer {
     let gr = g.createLinearGradient(0, 0, 0, Hd);
     gr.addColorStop(0, '#7c1527'); gr.addColorStop(1, '#3f0912');
     g.fillStyle = gr; g.fillRect(0, 0, Wd, Hd);
+    // Painted winter valley, cached at display resolution.
+    const floor = gcy + R * 1.5;
+    gr = g.createLinearGradient(0, 0, 0, floor);
+    gr.addColorStop(0, '#101433'); gr.addColorStop(.45, '#344c80');
+    gr.addColorStop(.71, '#e59a98'); gr.addColorStop(1, '#768ecc');
+    g.fillStyle = gr; g.fillRect(0, 0, Wd, floor);
+    const mx = Wd * .81, my = floor * .24, moon = Math.min(Wd, floor) * .055;
+    const glow = g.createRadialGradient(mx,my,moon,mx,my,moon*5);
+    glow.addColorStop(0,'#ffdf9b88'); glow.addColorStop(1,'#ffc99100');
+    g.fillStyle = glow; g.fillRect(0,0,Wd,floor);
+    g.fillStyle = '#fff2ce'; g.beginPath(); g.arc(mx,my,moon,0,7); g.fill();
+    for (let i=0; i<240; i++) {
+      const x = i*137.51 % Wd, y = (1+Math.sin(i*33))*floor*.32;
+      g.fillRect(x,y,1+i%2,1+i%2);
+      if (!(i%13)) { g.fillRect(x-4,y,9,1); g.fillRect(x,y-4,1,9); }
+    }
+    for (let layer=0; layer<3; layer++) {
+      g.fillStyle = ['#756fa1','#435680','#213856'][layer]!;
+      g.beginPath(); g.moveTo(0,floor);
+      for(let x=0;x<Wd+50;x+=40)
+        g.lineTo(x,floor*(.56+layer*.106+.079*Math.sin(x*.02+layer*3)+.035*Math.cos(x*.05)));
+      g.lineTo(Wd,floor); g.fill();
+    }
+    for(let x=0;x<Wd+80;x+=78) {
+      const y=floor*(.84+.038*Math.sin(x));
+      g.fillStyle='#502c48'; g.fillRect(x-29,y,58,64);
+      g.beginPath(); g.moveTo(x-35,y); g.lineTo(x,y-32); g.lineTo(x+35,y); g.fill();
+      g.strokeStyle='#dfedff'; g.lineWidth=7; g.stroke();
+      g.fillStyle='#ffcc78'; g.shadowColor='#ff9d38'; g.shadowBlur=12;
+      for(const dx of [-18,8]) g.fillRect(x+dx,y+12,10,16);
+      g.shadowBlur=0;
+    }
+    g.fillStyle='#aec8ed'; g.fillRect(0,floor*.92,Wd,floor*.08);
+    for(let x=0;x<Wd+50;x+=47) {
+      if(Math.cos(x)>.15) continue;
+      const h=floor*(.16+.19*Math.abs(Math.sin(x)));
+      for(let j=0;j<4;j++){
+        const y=floor-h+j*h*.19, w=h*(.11+j*.04);
+        g.beginPath(); g.moveTo(x-w,y+h*.37); g.lineTo(x,y); g.lineTo(x+w,y+h*.37);
+        g.fillStyle='#102e42'; g.fill();
+        g.strokeStyle='#93c6e4'; g.lineWidth=3; g.stroke();
+      }
+    }
     // Velvet curtain folds.
     const fw = Math.max(46, Wd / 14);
     for (let x = -fw; x < Wd + fw; x += fw) {
       const f = g.createLinearGradient(x, 0, x + fw, 0);
       f.addColorStop(0, 'rgba(0,0,0,0.16)'); f.addColorStop(0.45, 'rgba(255,120,130,0.05)'); f.addColorStop(1, 'rgba(0,0,0,0.16)');
-      g.fillStyle = f; g.fillRect(x, 0, fw, Hd);
+      if (x < Wd*.045 || x > Wd*.9) { g.fillStyle = f; g.fillRect(x, 0, fw, Hd); }
     }
     // Out-of-focus fairy lights.
     let seed = 7;
@@ -394,15 +449,59 @@ export class Renderer {
     g.restore();
     const svx = b.vx * Math.cos(th) - b.vy * Math.sin(th), svy = b.vx * Math.sin(th) + b.vy * Math.cos(th);
     const sp = Math.hypot(svx, svy) || 1, look = Math.min(1, sp / 40) * 0.45 * s, lx = (svx / sp) * look, ly = (svy / sp) * look;
-    const ey = v.blink > 0 ? 0.15 : 1;
-    for (const ex of [-1.05, 1.05]) {
-      g.fillStyle = '#fff';
-      g.beginPath(); g.ellipse(ex * s + lx * 0.5, -0.5 * s + ly * 0.5, 0.75 * s, 0.95 * s * ey, 0, 0, 7); g.fill();
-      if (ey > 0.5) { g.fillStyle = '#2a0a10'; g.beginPath(); g.arc(ex * s + lx, -0.4 * s + ly, 0.42 * s, 0, 7); g.fill(); }
-    }
-    g.strokeStyle = 'rgba(42,10,16,0.75)'; g.lineWidth = 0.35 * s;
-    g.beginPath(); g.arc(0, 0.6 * s, 0.7 * s, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    this.drawFace(v, s, lx, ly);
     g.fillStyle = 'rgba(255,255,255,0.7)'; g.beginPath(); g.ellipse(-r * 0.42, -r * 0.5, r * 0.26, r * 0.16, -0.6, 0, 7); g.fill();
     g.restore();
+  }
+
+  /** Eyes and mouth for Glimmer's current mood; (lx, ly) is where it is looking. */
+  private drawFace(v: View, s: number, lx: number, ly: number): void {
+    const g = this.ctx, ink = '#2a0a10', mood = v.mood;
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.strokeStyle = ink; g.lineWidth = 0.38 * s;
+    if (mood === 'love') {
+      g.fillStyle = 'rgba(255,150,170,0.75)';
+      for (const ex of [-1.75, 1.75]) { g.beginPath(); g.ellipse(ex * s, 0.45 * s, 0.55 * s, 0.32 * s, 0, 0, 7); g.fill(); }
+    }
+    for (const ex of [-1.05, 1.05]) {
+      const x = ex * s, y = -0.45 * s;
+      if (mood === 'happy' || mood === 'love') {
+        // Closed, smiling eyes.
+        g.beginPath(); g.arc(x, y + 0.25 * s, 0.55 * s, 1.15 * Math.PI, 1.85 * Math.PI); g.stroke();
+      } else if (mood === 'ouch' || mood === 'dizzy') {
+        // Squeezed > < eyes.
+        const d = ex < 0 ? 1 : -1;
+        g.beginPath(); g.moveTo(x - 0.45 * s * d, y - 0.45 * s); g.lineTo(x + 0.4 * s * d, y); g.lineTo(x - 0.45 * s * d, y + 0.45 * s); g.stroke();
+      } else if (mood === 'sleepy') {
+        g.beginPath(); g.moveTo(x - 0.5 * s, y + 0.1 * s); g.lineTo(x + 0.5 * s, y + 0.1 * s); g.stroke();
+      } else {
+        const big = mood === 'wow' || mood === 'scared' ? 1.2 : 1, ey = v.blink > 0 && mood === 'smile' ? 0.15 : 1;
+        g.fillStyle = '#fff';
+        g.beginPath(); g.ellipse(x + lx * 0.5, y + ly * 0.5, 0.75 * s * big, 0.95 * s * big * ey, 0, 0, 7); g.fill();
+        if (ey > 0.5) {
+          g.fillStyle = ink;
+          g.beginPath(); g.arc(x + lx, y + 0.05 * s + ly, (mood === 'scared' ? 0.28 : 0.42) * s, 0, 7); g.fill();
+        }
+      }
+    }
+    const my = 0.75 * s, open = v.talk;
+    g.fillStyle = '#5a0f1c';
+    if (open > 0.05) {
+      // Speaking: the mouth opens and closes with the words.
+      g.beginPath(); g.ellipse(0, my + 0.1 * s, 0.55 * s, (0.15 + open * 0.45) * s, 0, 0, 7); g.fill();
+    } else if (mood === 'happy' || mood === 'love') {
+      g.beginPath(); g.arc(0, my - 0.1 * s, 0.75 * s, 0, Math.PI); g.closePath(); g.fill();
+    } else if (mood === 'wow' || mood === 'scared') {
+      g.beginPath(); g.ellipse(0, my + 0.15 * s, 0.38 * s, 0.5 * s, 0, 0, 7); g.fill();
+    } else if (mood === 'ouch' || mood === 'dizzy') {
+      g.beginPath();
+      for (let k = 0; k <= 4; k++) g.lineTo((k / 4 - 0.5) * 1.5 * s, my + 0.1 * s + (k & 1 ? -0.22 : 0.22) * s);
+      g.stroke();
+    } else if (mood === 'sleepy') {
+      g.beginPath(); g.moveTo(-0.3 * s, my + 0.15 * s); g.lineTo(0.3 * s, my + 0.15 * s); g.stroke();
+    } else {
+      g.strokeStyle = 'rgba(42,10,16,0.75)'; g.lineWidth = 0.35 * s;
+      g.beginPath(); g.arc(0, 0.6 * s, 0.7 * s, 0.15 * Math.PI, 0.85 * Math.PI); g.stroke();
+    }
   }
 }

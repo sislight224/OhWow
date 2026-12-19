@@ -353,9 +353,9 @@
         die();
         return types;
       }
-      const L = Math.hypot(ax, ay);
-      if (L < 1e-6) return types;
-      const nx = ax / L, ny = ay / L, vn = b.vx * nx + b.vy * ny;
+      const L2 = Math.hypot(ax, ay);
+      if (L2 < 1e-6) return types;
+      const nx = ax / L2, ny = ay / L2, vn = b.vx * nx + b.vy * ny;
       if (vn < 0) {
         const impact = -vn;
         if (types & 1 << GINGER && impact > GBREAK) {
@@ -1016,6 +1016,17 @@
       case "click":
         tone(g, 1200, t, 0.06, "sine", 0.08);
         break;
+      // A speaking blip; v is the voice's base pitch in Hz. Each blip wobbles a little so speech sounds alive.
+      case "chirp": {
+        const f = v * (0.85 + Math.random() * 0.35);
+        const o = tone(g, f, t, 0.07, "triangle", 0.045);
+        o.frequency.exponentialRampToValueAtTime(f * (Math.random() < 0.5 ? 1.25 : 0.8), t + 0.06);
+        break;
+      }
+      case "send":
+        tone(g, 660, t, 0.08, "sine", 0.07);
+        tone(g, 990, t + 0.06, 0.1, "sine", 0.06);
+        break;
     }
   }
 
@@ -1030,6 +1041,822 @@
     const m = Math.floor(t / 60), s = Math.floor(t % 60);
     return `${m}:${s < 10 ? "0" : ""}${s}`;
   }
+
+  // src/game/lines.ts
+  var L = (mood, ...texts) => texts.map((text) => ({ text, mood }));
+  var MEET = { text: "Hi! I'm Glimmer, the bauble in this globe. What's your name?", mood: "happy" };
+  var LEVEL_OPENERS = [
+    { text: 'First snow! Turn the globe and I roll wherever "down" is.', mood: "happy" },
+    { text: "So much snow. I hope there is a star under there somewhere.", mood: "wow" },
+    { text: "Holly ahead. I'm a bauble, not a pincushion!", mood: "scared" },
+    { text: "Candy canes! Bouncy and stripy. My favourite.", mood: "happy" },
+    { text: "A gingerbread gate. I can smash it if we go fast enough!", mood: "wow" },
+    { text: "Bells! Let's make this globe ring, {name}.", mood: "happy" },
+    { text: "That's a lot of snow up there. Gulp.", mood: "scared" },
+    { text: "Last globe, {name}. Let's make it shine.", mood: "love" }
+  ];
+  var AMBIENT = {
+    start: L("happy", "Ready when you are, {name}!", "Ooh, a new globe. It smells like pine!", "I'll roll, you turn. Deal?", "My glass is polished and I am ready!"),
+    retry: L("happy", "Again! I like this part.", "Round two. I've got a good feeling.", "Fresh start, same brave bauble!"),
+    star: L("happy", "Got one!", "Shiny!", "Ooh, warm and twinkly!", "Star caught! {left} to go.", "Into my pocket. Wait, I don't have pockets.", "{left} more, {name}!"),
+    open: L("love", "The wreath is glowing! Take me there!", "All the stars! Now to the wreath, {name}!", "Look, it's lit! Let's go!"),
+    pop: L("ouch", "Ow ow ow! Prickly!", "Pop! I'm okay, I'm okay.", "Holly bites! Back to the start I go.", "Note to self: holly is NOT a pillow."),
+    respawn: L("happy", "Ta-da! Good as new.", "I'm back! Did you miss me?", "Fresh glass, same me!"),
+    bump: L("dizzy", "Oof!", "Bonk!", "My cap!", "I saw stars. Not the useful kind."),
+    boing: L("happy", "Boing!", "Wheee, candy!", "Bouncy bouncy!"),
+    break: L("happy", "Crunch! Smashed it!", "Sorry, gingerbread!", "Crumbs everywhere!"),
+    shake: L("wow", "Whoa, snowstorm!", "Brrr, everything's swirly!", "Shake shake shake!", "Wheee, flurries!"),
+    fast: L("wow", "Wheeeee!", "Too fast, too fast!", "I'm flying!"),
+    stuck: L("scared", "Mmmf! It's dark in here!", "Snow in my eyes! Shake me out?", "Is it night already? Oh. I'm buried."),
+    idle: L("sleepy", "Hello? Anyone turning?", "I could nap in this snow...", "Just admiring the view. It's nice in here.", "Hum de hum..."),
+    danger: L("scared", "Eek! Holly!", "Careful, careful!", "Pointy leaves! Pointy leaves!"),
+    close: L("happy", "Almost there!", "I can feel the warm glow!", "So close, {name}!"),
+    slow: L("smile", "No rush. The snow isn't going anywhere.", "We will get there. I believe in us!"),
+    win: L("love", "We did it, {name}!", "Yay! Home in the wreath!", "Best team in any globe!")
+  };
+  var JOKES = [
+    "What do snowmen eat for breakfast? Frosted flakes!",
+    "Why did the bauble go to school? To get a little brighter!",
+    "What's a snowglobe's favourite dance? The shake, of course!",
+    "Why are Christmas trees bad at knitting? They keep dropping their needles!",
+    "What do you call a snowman in July? A puddle!",
+    "Why did the gingerbread go to the doctor? It was feeling crumby!",
+    `What did the wreath say to the bauble? "Come on in, you're lit!"`,
+    "How do stars stay in touch? They keep twinkling at each other!"
+  ];
+  var REPLIES = {
+    greet: L("happy", "Hi, {name}! Lovely to see you.", "Hello hello! *wiggles*", "Hey there! Ready to roll?"),
+    howareyou: L("happy", "Shiny and round, thanks!", "A bit cold, but I'm made of glass, so that's normal.", "Happy! Snow is my favourite weather."),
+    praise: L("love", "Aww, you're making me blush. Look, I'm extra red!", "Thanks! You're turning like a pro.", "Teamwork! You turn, I roll."),
+    cheer: L("happy", "Here I go!", "Yes! Let's do this!", "Hold on to your snowflakes!", "Rolling, rolling, rolling!"),
+    sorry: L("smile", "It's okay! I bounce back.", "No harm done. Well, a little harm. Mostly none!", "Forgiven! Maybe tilt a bit gentler?"),
+    thanks: L("happy", "Any time, {name}!", "Thank YOU for turning the globe.", "You're welcome!"),
+    help: L("smile", "Hmm, let me look around..."),
+    count: L("smile", "{left} more stars to find!"),
+    joke: L("happy", "{joke}"),
+    christmas: L("love", "Merry Christmas, {name}! You're the best present a bauble could get.", "Merry Christmas! Can you hear the bells?", "Happy holidays! Let's light every globe."),
+    love: L("love", "Aww! I like you too, {name}!", "You're my favourite globe-turner.", "*happy jingle*"),
+    name: L("happy", "{name}! What a sparkly name. Nice to meet you!", "Got it, {name}. I'll remember that!"),
+    askname: L("happy", "You're {name}! I'd never forget."),
+    who: L("happy", "I'm Glimmer! A bauble who lives in this snowglobe. You're the one who turns it."),
+    rose: L("smile", "Rose is the brave one. She loves a big bounce!"),
+    ivy: L("smile", "Ivy is the clever one. Ask her for tips!"),
+    scared: L("scared", "I'm a little scared too. But we've got this!", "Hold my... well, I don't have hands. But I'm right here!"),
+    bye: L("smile", "Bye for now! I'll keep the snow warm.", "See you soon, {name}!"),
+    mean: L("ouch", "Hey! I'm doing my best. I'm a round thing in a snowstorm.", "Ouch. That stung more than holly."),
+    laugh: L("happy", "Hee hee!", "Haha! You're funny, {name}.", "*giggles in glass*"),
+    food: L("happy", "I'd share the gingerbread, but I keep smashing it.", "Is there cocoa in this globe? No? Pity."),
+    quiet: L("smile", `Okay, I'll keep it down. Say "chat" when you want me again.`),
+    chatty: L("happy", "Yay! Chatter time!"),
+    yes: L("happy", "Great!", "Wonderful!"),
+    no: L("smile", "Hmm, okay!", "Fair enough!"),
+    question: L("smile", "Ooh, good question. I'm just a bauble, though!", "Hmm, the snow might know. I do not!", "I'd answer, but my head is full of glitter."),
+    unknown: L("smile", "Mm-hm! I'm listening.", "The snow is loud in here, but I heard you!", "Ooh, interesting!", "If you say so, {name}!"),
+    typename: L("happy", "Type your name and I'll remember it!"),
+    friend: L("happy", "Friend it is! That's my favourite word anyway."),
+    highfive: L("love", "*clink* Glass five!", "Up high! Well, as high as a bauble goes."),
+    brave: L("love", "Only because you were turning!", "I'm brave when you're here, {name}.")
+  };
+  var CONTEXT_REPLIES = {
+    pop: {
+      howareyou: L("dizzy", "A little dizzy, but bauble-strong!", "I'm fine! Glass is tougher than it looks."),
+      cheer: L("happy", "Again! This time I'll dodge.", "Back on my feet. Well, my roundness!")
+    },
+    bump: { howareyou: L("dizzy", "Seeing double. Two globes! Twice the fun.") },
+    stuck: {
+      cheer: L("happy", "Dig dig dig! A shake would help!"),
+      howareyou: L("scared", "Mmf! I can hear you! Shake the globe!")
+    },
+    star: { praise: L("love", "I have a nose for stars. Well, no nose. But still!") },
+    close: { cheer: L("wow", "Go go go!") },
+    idle: { greet: L("happy", "Oh! There you are. I thought you went for cocoa.") }
+  };
+  var CHIPS = {
+    meet: [{ say: "Type my name", intent: "typename" }, { say: "Call me friend", intent: "friend" }, { say: "Hi Glimmer!", intent: "greet" }],
+    start: [{ say: "Hi Glimmer!", intent: "greet" }, { say: "Let's go!", intent: "cheer" }, { say: "Any tips?", intent: "help" }],
+    default: [{ say: "You're doing great", intent: "praise" }, { say: "Tell me a joke", intent: "joke" }, { say: "Where to?", intent: "help" }],
+    star: [{ say: "Nice catch!", intent: "praise" }, { say: "How many left?", intent: "count" }, { say: "Shiny!", intent: "laugh" }],
+    open: [{ say: "Roll for it!", intent: "cheer" }, { say: "Where's the wreath?", intent: "help" }, { say: "Great team!", intent: "love" }],
+    pop: [{ say: "Are you okay?", intent: "howareyou" }, { say: "Sorry, Glimmer!", intent: "sorry" }, { say: "Try again!", intent: "cheer" }],
+    bump: [{ say: "Oops, sorry!", intent: "sorry" }, { say: "You okay?", intent: "howareyou" }, { say: "Ha, bonk!", intent: "laugh" }],
+    stuck: [{ say: "Hang on, I'll dig!", intent: "cheer" }, { say: "Can you hear me?", intent: "howareyou" }, { say: "Which way?", intent: "help" }],
+    idle: [{ say: "Still here!", intent: "greet" }, { say: "Tell me a joke", intent: "joke" }, { say: "Where to?", intent: "help" }],
+    danger: [{ say: "Careful!", intent: "scared" }, { say: "Trust me!", intent: "cheer" }, { say: "Sorry!", intent: "sorry" }],
+    close: [{ say: "Almost!", intent: "cheer" }, { say: "So proud of you", intent: "praise" }, { say: "Merry Christmas!", intent: "christmas" }],
+    slow: [{ say: "We'll get it", intent: "cheer" }, { say: "Any tips?", intent: "help" }, { say: "Tell me a joke", intent: "joke" }]
+  };
+  var GUIDES = {
+    pop: ["rose", ["Ooh! That looked prickly.", "Up you get, Glimmer!", "Holly 1, Glimmer 0. Rematch!"]],
+    open: ["ivy", ["All the stars! The wreath is open.", "Lovely work, you two."]],
+    stuck: ["ivy", ["A shake will dig Glimmer out!", "Shake the globe. The snow will fly."]],
+    joke: ["rose", ["Ha! Glimmer, that was awful. Tell another!", "I groaned. That means it was good."]],
+    praise: ["rose", ["Don't let it go to your cap, Glimmer!", "Aww, look at Glimmer glow."]],
+    slow: ["ivy", ["No hurry. A calm turn beats a fast one."]],
+    christmas: ["rose", ["Merry Christmas from me too!"]],
+    love: ["ivy", ["You two are adorable."]]
+  };
+  var GUIDE_REPLIES = {
+    rose: ["Rose here! Keep that bauble rolling!", "Did someone say my name? Hi, {name}!", "I'm cheering from out here!"],
+    ivy: ["Ivy here. Tip: a blanket of snow makes holly safe.", "Hello, {name}! I'm keeping an eye on the stars for you.", "Ivy here. Gentle turns, big results."]
+  };
+  var DONE_CHIPS = [{ say: "High five!", intent: "highfive" }, { say: "You were brave", intent: "brave" }];
+  var INTENT_PATTERNS = [
+    ["askname", /what('?s| is) my name|who am i\b|do you remember me/],
+    ["quiet", /\b(shh+|hush|be quiet|quiet|focus|stop talking|silence)\b/],
+    ["chatty", /\b(talk to me|chat|chatter|keep talking|talk more)\b/],
+    ["rose", /\brose\b/],
+    ["ivy", /\bivy\b/],
+    ["christmas", /christmas|xmas|holiday|santa|merry|festive/],
+    ["joke", /\bjoke|make me laugh|\bpun\b|funny/],
+    ["count", /how many|stars? left|left to go/],
+    ["help", /\bhelp|\bhint|\btips?\b|where|how do|stuck|lost|which way|what now|what do i do/],
+    ["howareyou", /how are (you|u)|how('?re| are) you doing|(are )?(you|u) (ok|okay|alright|fine)|you good/],
+    ["who", /who are you|what are you|what('?s| is) your name/],
+    ["mean", /\b(stupid|dumb|hate you|idiot|bad bauble|ugly|useless|boring|shut up)\b/],
+    ["sorry", /sorry|oops|my bad|apolog/],
+    ["thanks", /thank|\bthx\b|\bty\b|cheers/],
+    ["love", /love (you|u)|like you|cute|adorable|best friend|<3|♥/],
+    ["highfive", /high ?five/],
+    ["greet", /^(hi+|hello|hey+|yo|hiya|howdy|greetings|good (morning|evening|afternoon))\b/],
+    ["praise", /good job|great|nice|well done|awesome|amazing|clever|smart|you rock|\bcool\b|good bauble|brave|proud|perfect/],
+    ["scared", /scared|afraid|nervous|scary|careful|watch out/],
+    ["food", /hungry|\beat\b|cookie|cocoa|candy|food|snack|gingerbread/],
+    ["bye", /\b(bye|goodbye|good ?night|see (you|ya)|later)\b/],
+    ["laugh", /\b(ha(ha)+|lol|hehe+|lmao)\b|😂|🤣/],
+    ["cheer", /\b(go+|let'?s|you can|come on|yay|woo+|faster|roll|do it)\b/],
+    ["yes", /^(yes|yeah|yep|yup|sure|ok|okay)\b/],
+    ["no", /^(no|nope|nah)\b/]
+  ];
+  var NAME_PATTERN = /\b(?:my name is|my name'?s|call me|i am called|i'm called|name'?s)\s+([\p{L}][\p{L}'\- ]*)/iu;
+  function cleanName(raw) {
+    const s = raw.replace(/[^\p{L}' -]/gu, "").replace(/\s+/g, " ").trim().slice(0, 16).trim();
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
+  }
+  function understand(text, awaitingName) {
+    const t = text.trim().toLowerCase();
+    const named = text.match(NAME_PATTERN);
+    if (named?.[1]) {
+      const name = cleanName(named[1]);
+      if (name) return { intent: "name", name };
+    }
+    if (awaitingName && !t.includes("?")) {
+      const bare = text.replace(/^\s*(hi+|hello|hey+|hiya)[\s,!.]*/i, "").replace(/^\s*(i'?m|i am|it'?s|im|this is)\s+/i, "");
+      const b = bare.trim().toLowerCase();
+      if (b && b.split(/\s+/).length <= 2 && !INTENT_PATTERNS.some(([, re]) => re.test(b))) {
+        const name = cleanName(bare);
+        if (name) return { intent: "name", name };
+      }
+    }
+    for (const [intent, re] of INTENT_PATTERNS) if (re.test(t)) return { intent };
+    return { intent: t.endsWith("?") ? "question" : "unknown" };
+  }
+  var WARMTH = {
+    greet: 1,
+    howareyou: 1,
+    praise: 2,
+    cheer: 1,
+    sorry: 1,
+    thanks: 1,
+    christmas: 2,
+    love: 2,
+    name: 1,
+    friend: 1,
+    highfive: 1,
+    brave: 2,
+    laugh: 1,
+    mean: -2
+  };
+  function friendship(warmth) {
+    if (warmth >= 60) return { hearts: 4, title: "best friends" };
+    if (warmth >= 25) return { hearts: 3, title: "good friends" };
+    if (warmth >= 8) return { hearts: 2, title: "friends" };
+    return { hearts: 1, title: "new friends" };
+  }
+
+  // src/game/storage.ts
+  var PROGRESS_KEY = "glimmer.v1";
+  var AUDIO_KEY = "glimmer.audio";
+  function read(key) {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "null");
+    } catch {
+      return null;
+    }
+  }
+  function write(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+    }
+  }
+  function loadProgress() {
+    const p = read(PROGRESS_KEY);
+    if (p && typeof p.unlocked === "number" && p.best && typeof p.best === "object") return { unlocked: p.unlocked, best: p.best };
+    return { unlocked: 1, best: {} };
+  }
+  function saveProgress(p) {
+    write(PROGRESS_KEY, p);
+  }
+  var CHAT_KEY = "glimmer.chat";
+  function loadChatMemory() {
+    const m = read(CHAT_KEY);
+    return {
+      name: typeof m?.name === "string" ? m.name.slice(0, 16) : "",
+      warmth: typeof m?.warmth === "number" && m.warmth > 0 ? Math.floor(m.warmth) : 0,
+      chats: typeof m?.chats === "number" && m.chats > 0 ? Math.floor(m.chats) : 0,
+      met: !!m?.met,
+      quiet: !!m?.quiet
+    };
+  }
+  function saveChatMemory(m) {
+    write(CHAT_KEY, m);
+  }
+  function loadAudioPrefs() {
+    const m = read(AUDIO_KEY);
+    return { muted: !!m?.muted, music: m?.music !== false };
+  }
+  function saveAudioPrefs(p) {
+    write(AUDIO_KEY, p);
+  }
+
+  // src/game/chat.ts
+  var GLIMMER_ICON = '<svg class="gl" viewBox="0 0 40 46" aria-hidden="true"><rect x="15" y="2" width="10" height="7" rx="2" fill="#e0b445"/><circle cx="20" cy="27" r="17" fill="#d62f3c"/><path d="M5.6 36h28.8" stroke="#f2c14e" stroke-width="2.4"/><ellipse cx="12.5" cy="18.5" rx="5" ry="3" fill="#fff" opacity=".5" transform="rotate(-30 12.5 18.5)"/><circle cx="15.5" cy="25" r="2.3" fill="#2a0a10"/><circle cx="24.5" cy="25" r="2.3" fill="#2a0a10"/><path d="M16 29.5q4 3.5 8 0" stroke="#2a0a10" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg>';
+  var VOICE = { glimmer: 1150, rose: 820, ivy: 620 };
+  var NAMES = { glimmer: "Glimmer", rose: "Rose", ivy: "Ivy" };
+  var TYPE_SPEED = 40;
+  var Chat = class {
+    constructor(host) {
+      __publicField(this, "host", host);
+      /** Glimmer's face and mouth, read by the renderer. */
+      __publicField(this, "mood", "smile");
+      __publicField(this, "talk", 0);
+      /** The player is typing; the globe holds still and waits. */
+      __publicField(this, "typing", false);
+      __publicField(this, "mem", loadChatMemory());
+      __publicField(this, "say", $("say"));
+      __publicField(this, "sayText", $("sayText"));
+      /** The rest of the line, laid out but invisible, so the bubble keeps its size while it types. */
+      __publicField(this, "sayRest", $("sayRest"));
+      __publicField(this, "you", $("you"));
+      __publicField(this, "chatBar", $("chat"));
+      __publicField(this, "chips", $("chips"));
+      __publicField(this, "form", $("talkForm"));
+      __publicField(this, "input", $("talkIn"));
+      __publicField(this, "live", $("sr"));
+      __publicField(this, "ctx", "default");
+      __publicField(this, "ctxT", 0);
+      __publicField(this, "shownCtx", null);
+      __publicField(this, "line", "");
+      __publicField(this, "shown", 0);
+      __publicField(this, "hold", 0);
+      __publicField(this, "moodT", 0);
+      __publicField(this, "clock", 0);
+      __publicField(this, "youT", 0);
+      __publicField(this, "guideT", 0);
+      __publicField(this, "guideChirps", 0);
+      __publicField(this, "guideVoice", 0);
+      __publicField(this, "guideEl", null);
+      __publicField(this, "ambientCd", 0);
+      __publicField(this, "cds", {});
+      __publicField(this, "pending", []);
+      __publicField(this, "last", {});
+      __publicField(this, "lastInput", 0);
+      __publicField(this, "buriedT", 0);
+      __publicField(this, "scanT", 0);
+      __publicField(this, "startAge", 0);
+      __publicField(this, "flags", { close: false, slow: false });
+      __publicField(this, "awaitingName", false);
+      __publicField(this, "visible", false);
+      __publicField(this, "seenLevels", /* @__PURE__ */ new Set());
+      __publicField(this, "guideChirpPitch", VOICE.rose);
+      this.chips.addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        initAudio();
+        if (b.dataset["talk"] != null) this.openTalk();
+        else this.pickChip(Number(b.dataset["k"]));
+        if (e.detail > 0) b.blur();
+      });
+      this.form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        const text = this.input.value.trim();
+        this.closeTalk();
+        if (text) this.hear(text);
+      });
+      this.input.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Escape") {
+          e.preventDefault();
+          this.closeTalk();
+        }
+      });
+      this.input.addEventListener("blur", () => {
+        setTimeout(() => {
+          if (this.typing && document.activeElement !== this.input) this.closeTalk();
+        }, 150);
+      });
+    }
+    get name() {
+      return this.mem.name || "friend";
+    }
+    // ---------- level flow ----------
+    startLevel(i, guideLines, retry) {
+      this.pending = [];
+      this.cds = {};
+      this.ambientCd = 0;
+      this.flags = { close: false, slow: false };
+      this.lastInput = 0;
+      this.buriedT = 0;
+      this.startAge = 0;
+      this.hideBubble();
+      this.mood = "smile";
+      this.awaitingName = false;
+      this.setContext("start");
+      this.closeTalk();
+      if (!this.mem.met) {
+        this.after(1, () => {
+          this.mem.met = true;
+          this.remember();
+          this.awaitingName = true;
+          this.speak(MEET);
+          this.setContext("meet", 30);
+        });
+      } else if (!this.mem.quiet) {
+        const opener = retry ? this.pick(AMBIENT["retry"], "retry") : !this.seenLevels.has(i) ? LEVEL_OPENERS[i] ?? this.pick(AMBIENT["start"], "start") : this.pick(AMBIENT["start"], "start");
+        this.after(1.1, () => this.speak(opener));
+      }
+      this.seenLevels.add(i);
+      if (guideLines && !this.guidesOnShow() && !this.mem.quiet && !retry) {
+        this.after(7.8, () => this.guide("rose", guideLines[0] ?? ""));
+        this.after(11.6, () => this.guide("ivy", guideLines[1] ?? ""));
+      }
+    }
+    setVisible(v) {
+      this.visible = v;
+      this.chatBar.hidden = !v;
+      if (!v) {
+        this.hideBubble();
+        this.you.classList.remove("on");
+        this.closeTalk();
+      } else this.renderChips(true);
+    }
+    /** The player turned or shook the globe. */
+    noteInput() {
+      this.lastInput = 0;
+    }
+    toggleQuiet() {
+      this.reply(this.mem.quiet ? "chatty" : "quiet");
+    }
+    // ---------- reacting to the game ----------
+    event(e) {
+      switch (e.type) {
+        case "star":
+          if (e.left > 0) {
+            this.setContext("star");
+            this.ambient("star", 0.75, 0);
+          }
+          break;
+        case "open":
+          this.setContext("open");
+          this.ambient("open", 1, 0, true);
+          this.guideMaybe("open", 0.5);
+          break;
+        case "die":
+          this.setContext("pop");
+          this.ambient("pop", 1, 0, true);
+          this.guideMaybe("pop", 0.45);
+          break;
+        case "respawn":
+          this.ambient("respawn", 0.5, 0);
+          break;
+        case "bump":
+          if (e.impact > 50 && this.ambient("bump", 0.55, 8)) this.setContext("bump");
+          break;
+        case "boing":
+          this.ambient("boing", 0.5, 7);
+          break;
+        case "break":
+          this.ambient("break", 0.8, 4);
+          break;
+        case "shake":
+          this.ambient("shake", 0.5, 12);
+          break;
+        case "win":
+          this.hideBubble();
+          this.ambient("win", 1, 0, true);
+          this.closeTalk();
+          break;
+      }
+    }
+    update(dt) {
+      this.clock += dt;
+      this.startAge += dt;
+      this.lastInput += dt;
+      this.ambientCd = Math.max(0, this.ambientCd - dt);
+      for (const k in this.cds) this.cds[k] = Math.max(0, this.cds[k] - dt);
+      if (this.pending.length) {
+        for (const p of this.pending) p.t -= dt;
+        const due = this.pending.filter((p) => p.t <= 0);
+        this.pending = this.pending.filter((p) => p.t > 0);
+        for (const p of due) p.run();
+      }
+      if (this.ctxT > 0) {
+        this.ctxT -= dt;
+        if (this.ctxT <= 0) {
+          if (this.ctx === "meet") this.awaitingName = false;
+          this.setContext("default");
+        }
+      }
+      if (this.line) {
+        const before = Math.floor(this.shown);
+        if (this.shown < this.line.length) {
+          this.shown = Math.min(this.line.length, this.shown + dt * TYPE_SPEED);
+          const now = Math.floor(this.shown);
+          if (now !== before) {
+            this.sayText.textContent = this.line.slice(0, now);
+            this.sayRest.textContent = this.line.slice(now);
+            if (/[a-z]/i.test(this.line[now - 1] ?? "") && now % 3 === 0) sfx("chirp", VOICE.glimmer);
+          }
+          this.talk = 0.35 + 0.65 * Math.abs(Math.sin(this.clock * 17));
+        } else {
+          this.talk = 0;
+          this.hold -= dt;
+          if (this.hold <= 0) this.hideBubble();
+        }
+        this.placeBubble();
+      } else {
+        this.talk = 0;
+        if (this.moodT > 0) {
+          this.moodT -= dt;
+          if (this.moodT <= 0) this.mood = "smile";
+        }
+      }
+      if (this.youT > 0) {
+        this.youT -= dt;
+        if (this.youT <= 0) this.you.classList.remove("on");
+      }
+      if (this.guideT > 0) {
+        this.guideT -= dt;
+        if (this.guideT <= 0) this.guideEl?.classList.remove("talking");
+      }
+      if (this.guideChirps > 0) {
+        this.guideVoice -= dt;
+        if (this.guideVoice <= 0) {
+          sfx("chirp", this.guideChirpPitch);
+          this.guideChirps--;
+          this.guideVoice = 0.075;
+        }
+      }
+      if (!this.typing) {
+        this.scanT -= dt;
+        if (this.scanT <= 0) {
+          this.scanT = 0.25;
+          this.scan();
+        }
+      }
+    }
+    // ---------- the end of a globe ----------
+    done(info) {
+      const say = $("doneSay"), chips = $("doneChips");
+      let text;
+      if (info.last) text = "Every globe is glowing! Merry Christmas, {name}. Best. Team. Ever.";
+      else if (info.pops >= 3) text = "{pops} pops... but who's counting? Me. I'm counting. We still made it!";
+      else if (info.best && !info.first) text = "A new best time! I'm spinning with joy!";
+      else if (info.rating === 3) text = "Three snowflakes! {name}, you're a natural!";
+      else if (info.rating === 2) text = "Two snowflakes! Shall we go for three next time?";
+      else text = "We made it! That's what matters, {name}.";
+      say.textContent = this.fill(text).replace("{pops}", String(info.pops));
+      chips.innerHTML = "";
+      for (const c of DONE_CHIPS) {
+        const b = document.createElement("button");
+        b.className = "chip";
+        b.type = "button";
+        b.textContent = c.say;
+        b.addEventListener("click", () => {
+          sfx("send");
+          this.warm(c.intent);
+          say.textContent = this.fill(this.pick(REPLIES[c.intent], "done-" + c.intent).text);
+          b.remove();
+        });
+        chips.appendChild(b);
+      }
+    }
+    /** The welcome line under the title, and how close Glimmer and the player are. */
+    menuHello() {
+      const f = friendship(this.mem.warmth);
+      const hearts = "\u2665".repeat(f.hearts) + "\u2661".repeat(4 - f.hearts);
+      if (!this.mem.met) return { text: "Glimmer is waiting inside the globe to meet you.", hearts: "", title: "" };
+      const n = this.mem.name ? `, ${this.mem.name}` : "";
+      const lines = [`Welcome back${n}! Ready to roll?`, `Oh, it's you${n}! I polished my glass.`, `Hi again${n}! The snow missed you.`];
+      return { text: `\u201C${lines[Math.floor(Math.random() * lines.length)]}\u201D`, hearts, title: f.title };
+    }
+    // ---------- talking back ----------
+    pickChip(k) {
+      const chip = this.currentChips()[k];
+      if (!chip) return;
+      if (chip.intent === "typename") {
+        this.openTalk(true);
+        return;
+      }
+      this.playerSays(chip.say);
+      this.reply(chip.intent);
+    }
+    openTalk(forName = this.awaitingName) {
+      if (!this.visible) return;
+      this.typing = true;
+      this.awaitingName = this.awaitingName || forName;
+      this.chips.hidden = true;
+      this.form.hidden = false;
+      this.input.value = "";
+      this.input.placeholder = forName ? "Your name" : "Say anything to Glimmer\u2026";
+      this.input.focus({ preventScroll: true });
+      if (!this.line) this.speak({ text: forName ? "I'm all ears! Well, all glass." : "I'm listening!", mood: "happy" });
+    }
+    closeTalk() {
+      if (!this.typing && this.form.hidden) return;
+      this.typing = false;
+      this.form.hidden = true;
+      this.chips.hidden = false;
+      if (document.activeElement === this.input) this.input.blur();
+    }
+    /** A typed message. */
+    hear(text) {
+      this.playerSays(text.slice(0, 80));
+      const { intent, name } = understand(text, this.awaitingName);
+      if (name) this.mem.name = name;
+      this.reply(intent);
+    }
+    playerSays(text) {
+      sfx("send");
+      this.you.textContent = text;
+      this.you.classList.add("on");
+      this.youT = 2.6;
+      this.mem.chats++;
+      this.lastInput = 0;
+    }
+    reply(intent) {
+      this.warm(intent);
+      if (intent === "name" || intent === "friend") {
+        this.awaitingName = false;
+        this.setContext("start");
+      }
+      if (intent === "quiet") this.mem.quiet = true;
+      if (intent === "chatty") this.mem.quiet = false;
+      this.remember();
+      this.ambientCd = 3;
+      this.after(0.45, () => {
+        if (intent === "rose" || intent === "ivy") {
+          this.guide(intent, this.pick(GUIDE_REPLIES[intent], "g-" + intent).replace("{name}", this.name));
+          return;
+        }
+        let line;
+        if (intent === "help") line = this.helpLine();
+        else if (intent === "count") line = this.countLine();
+        else if (intent === "askname" && !this.mem.name) line = { text: `You haven't told me yet! Type "call me" and your name.`, mood: "smile" };
+        else line = this.pick(CONTEXT_REPLIES[this.ctx]?.[intent] ?? REPLIES[intent], "r-" + intent);
+        this.speak(line);
+        if (intent === "help" && Math.random() < 0.6) this.after(2.2, () => this.guide("ivy", this.host.hint()));
+        else if (intent === "joke") this.guideMaybe("joke", 0.5, 3);
+        else if (intent === "praise" || intent === "christmas" || intent === "love") this.guideMaybe(intent, 0.3, 2.4);
+        if (intent === "quiet" || intent === "chatty") this.renderChips(true);
+      });
+    }
+    helpLine() {
+      const S = this.host.sim.S, b = S.ball;
+      let target = null, isStar = true, best = Infinity;
+      for (const st of S.stars) {
+        if (st.taken) continue;
+        const d = Math.hypot(st.x - b.x, st.y - b.y);
+        if (d < best) {
+          best = d;
+          target = st;
+        }
+      }
+      if (!target && S.exitOpen && S.exit) {
+        target = S.exit;
+        isStar = false;
+      }
+      if (!target) return { text: "Hmm, I think we're done here!", mood: "happy" };
+      const r = this.host.renderer, from = r.toScreen(b.x, b.y), to = r.toScreen(target.x, target.y);
+      const dx = (to.x - from.x) / to.cell, dy = (to.y - from.y) / to.cell;
+      const v = dy < -7 ? "above" : dy > 7 ? "below" : "", h = dx < -7 ? "left" : dx > 7 ? "right" : "";
+      const thing = isStar ? "The nearest star" : "The wreath";
+      if (!v && !h) return { text: `${thing} is right next to me! Wiggle the globe a little.`, mood: "wow" };
+      const where = v && h ? `${v} me, off to the ${h}` : v ? `${v} me` : `to my ${h}`;
+      const turn = this.host.coarsePointer ? `the ${h} turn button` : h === "left" ? "\u2190 (or A)" : "\u2192 (or D)";
+      const how = h ? `Try ${turn} to roll me that way.` : v === "below" ? "Just let me drop!" : "Spin the globe until it ends up below me.";
+      return { text: `${thing} is ${where}. ${how}`, mood: "smile" };
+    }
+    countLine() {
+      const S = this.host.sim.S, left = S.stars.filter((s) => !s.taken).length;
+      if (left === 0) return { text: "That's all of them! To the wreath!", mood: "love" };
+      return { text: left === 1 ? "Just one more star!" : `${left} more stars to find!`, mood: "smile" };
+    }
+    // ---------- speaking ----------
+    speak(line) {
+      if (!line || !this.visible) return;
+      this.line = this.fill(line.text);
+      this.shown = 0;
+      this.hold = Math.min(6, 1.8 + this.line.length * 0.045);
+      this.mood = line.mood ?? "smile";
+      this.moodT = 0.8;
+      this.sayText.textContent = "";
+      this.sayRest.textContent = this.line;
+      this.say.classList.add("on");
+      this.live.textContent = `Glimmer: ${this.line}`;
+      this.placeBubble();
+    }
+    hideBubble() {
+      this.line = "";
+      this.talk = 0;
+      this.say.classList.remove("on");
+    }
+    /** Keep the bubble just above Glimmer (or below it near the top of the screen). */
+    placeBubble() {
+      const S = this.host.sim.S, at = S.ball.alive || S.status === "won" ? S.ball : S.start;
+      const p = this.host.renderer.toScreen(at.x, at.y);
+      const w = this.say.offsetWidth, h = this.say.offsetHeight, gap = (BR + 1.5) * p.cell + 8;
+      const x = Math.max(8, Math.min(innerWidth - w - 8, p.x - w / 2));
+      let y = p.y - gap - h;
+      const below = y < 62;
+      if (below) y = p.y + gap;
+      this.say.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+      this.say.style.setProperty("--tail", `${Math.round(Math.max(14, Math.min(w - 14, p.x - x)))}px`);
+      this.say.classList.toggle("below", below);
+    }
+    /** Rose or Ivy says something: in their side panel when it is on screen, otherwise in the top banner. */
+    guide(who, text) {
+      if (!text || !this.visible) return;
+      if (this.host.hintShowing()) {
+        this.after(2, () => this.guide(who, text));
+        return;
+      }
+      const lineEl = $(who === "rose" ? "roseLine" : "ivyLine");
+      if (this.guidesOnShow()) {
+        lineEl.textContent = text;
+        this.guideEl?.classList.remove("talking");
+        this.guideEl = lineEl.closest(".guide");
+        this.guideEl?.classList.add("talking");
+        this.guideT = 3.5;
+      } else {
+        lineEl.textContent = text;
+        const box = document.createElement("span");
+        box.className = "chime";
+        const img = document.createElement("img");
+        img.src = `assets/${who}.svg`;
+        img.alt = "";
+        img.width = 34;
+        img.height = 34;
+        const name = document.createElement("b");
+        name.textContent = NAMES[who];
+        const said = document.createElement("span");
+        said.textContent = text;
+        box.append(img, name, said);
+        this.host.toast(box, 1800 + text.length * 50);
+      }
+      this.guideChirpPitch = VOICE[who];
+      this.guideChirps = Math.min(6, 2 + Math.floor(text.length / 14));
+      this.guideVoice = 0;
+    }
+    guideMaybe(key, chance, delay = 1.6) {
+      const g = GUIDES[key];
+      if (!g || this.mem.quiet || (this.cds["guide"] ?? 0) > 0 || Math.random() > chance) return;
+      this.cds["guide"] = 12;
+      const [who, lines] = g;
+      this.after(delay, () => this.guide(who === "ivy" ? "ivy" : "rose", this.fill(this.pick(lines.map((text) => ({ text })), "g" + key).text)));
+    }
+    /** Glimmer speaks up on its own, unless it was asked to be quiet or spoke a moment ago. */
+    ambient(key, chance, cd, urgent = false) {
+      if (this.mem.quiet || this.typing) return false;
+      if (!urgent && (this.ambientCd > 0 || (this.cds[key] ?? 0) > 0)) return false;
+      const pool = AMBIENT[key];
+      if (!pool || Math.random() > chance) return false;
+      this.speak(this.pick(pool, key));
+      this.ambientCd = 4;
+      if (cd) this.cds[key] = cd;
+      return true;
+    }
+    /** Look around Glimmer for things worth remarking on. */
+    scan() {
+      const { sim: sim2 } = this.host, S = sim2.S, b = S.ball;
+      if (!b.alive || S.status !== "play") return;
+      const cx = Math.round(b.x), cy = Math.round(b.y);
+      let snow = 0, ring = 0, holly = false;
+      for (let dy = -7; dy <= 7; dy++) {
+        for (let dx = -7; dx <= 7; dx++) {
+          const d2 = dx * dx + dy * dy, x = cx + dx, y = cy + dy;
+          if (d2 > 49 || x < 0 || y < 0 || x >= W || y >= H) continue;
+          const c = sim2.cells[y * W + x];
+          if (c === Cell.HOLLY) holly = true;
+          if (d2 >= 16 && d2 <= 30) {
+            ring++;
+            if (c === Cell.SNOW) snow++;
+          }
+        }
+      }
+      const speed = Math.hypot(b.vx, b.vy);
+      this.buriedT = ring && snow / ring > 0.72 && speed < 20 ? this.buriedT + 0.25 : 0;
+      if (this.buriedT >= 1.5) {
+        this.buriedT = 0;
+        if ((this.cds["stuck"] ?? 0) <= 0) {
+          this.setContext("stuck");
+          this.guideMaybe("stuck", 0.6);
+        }
+        this.ambient("stuck", 1, 15, true);
+        this.cds["stuck"] = 15;
+      }
+      if (holly && speed > 20 && this.ambient("danger", 0.6, 14)) this.setContext("danger");
+      if (speed > 115) this.ambient("fast", 0.5, 15);
+      if (this.lastInput > 10 && speed < 4 && (this.cds["idle"] ?? 0) <= 0) {
+        this.ambient("idle", 1, 30);
+        this.cds["idle"] = 30;
+        this.setContext("idle");
+      }
+      if (!this.flags.close && S.exitOpen && S.exit && Math.hypot(S.exit.x - b.x, S.exit.y - b.y) < 16) {
+        this.flags.close = true;
+        this.setContext("close");
+        this.ambient("close", 1, 0, true);
+      }
+      if (!this.flags.slow && S.time > this.host.par()) {
+        this.flags.slow = true;
+        this.setContext("slow");
+        this.ambient("slow", 1, 0);
+        this.guideMaybe("slow", 0.5, 3);
+      }
+    }
+    // ---------- replies on offer ----------
+    setContext(c, hold = 7) {
+      if (this.awaitingName && c !== "meet" && this.ctx === "meet") return;
+      this.ctx = c;
+      this.ctxT = c === "default" ? 0 : hold;
+      this.renderChips();
+    }
+    currentChips() {
+      const chips = CHIPS[this.ctx];
+      if (!this.mem.quiet || this.ctx === "meet") return chips;
+      return [...chips.slice(0, 2), { say: "Chat with me", intent: "chatty" }];
+    }
+    renderChips(force = false) {
+      if (!force && this.shownCtx === this.ctx) return;
+      this.shownCtx = this.ctx;
+      const keys = !this.host.coarsePointer;
+      this.chips.replaceChildren(...this.currentChips().map((c, k) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.dataset["k"] = String(k);
+        if (keys) {
+          const kbd = document.createElement("kbd");
+          kbd.textContent = String(k + 1);
+          b.append(kbd);
+        }
+        b.append(c.say);
+        return b;
+      }));
+      const talk = document.createElement("button");
+      talk.type = "button";
+      talk.className = "chip talk";
+      talk.dataset["talk"] = "";
+      talk.setAttribute("aria-label", "Type a message to Glimmer");
+      talk.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>';
+      if (keys) {
+        const kbd = document.createElement("kbd");
+        kbd.textContent = "T";
+        talk.append(kbd);
+      }
+      this.chips.prepend(talk);
+    }
+    // ---------- helpers ----------
+    guidesOnShow() {
+      const g = document.getElementById("guides");
+      return !!g && getComputedStyle(g).display !== "none" && g.getClientRects().length > 0 && !g.closest(".overlay");
+    }
+    after(t, run) {
+      this.pending.push({ t, run });
+    }
+    /** A random line from a pool, never the same one twice in a row. */
+    pick(pool, key) {
+      let k = Math.floor(Math.random() * pool.length);
+      if (pool.length > 1 && k === this.last[key]) k = (k + 1) % pool.length;
+      this.last[key] = k;
+      return pool[k];
+    }
+    fill(text) {
+      const left = this.host.sim.S.stars.filter((s) => !s.taken).length;
+      const name = this.name, cap = name.charAt(0).toUpperCase() + name.slice(1);
+      return text.replace(/(^|[.!?]\s+)\{name\}/g, (_, before) => before + cap).replace(/\{name\}/g, name).replace(/\{left\}/g, String(left)).replace("{joke}", () => this.pick(JOKES, "joke"));
+    }
+    warm(intent) {
+      const d = WARMTH[intent];
+      if (d) {
+        this.mem.warmth = Math.max(0, this.mem.warmth + d);
+        this.remember();
+      }
+    }
+    remember() {
+      saveChatMemory(this.mem);
+    }
+  };
 
   // src/game/render.ts
   var px = (r, g, b) => (255 << 24 | b << 16 | g << 8 | r) >>> 0;
@@ -1147,13 +1974,18 @@
       this.img = this.gctx.createImageData(W, H);
       this.buf = new Uint32Array(this.img.data.buffer);
     }
+    /** A globe-space point in CSS pixels on screen, and one cell's size in pixels. */
+    toScreen(x, y) {
+      const th = this.sim.S.theta, c = Math.cos(th), s = Math.sin(th), dx = x - CX, dy = y - CY;
+      return { x: this.gcx + (dx * c - dy * s) * this.sc, y: this.gcy + (dx * s + dy * c) * this.sc, cell: this.sc };
+    }
     layout() {
       this.dpr = Math.min(2, window.devicePixelRatio || 1);
       this.Wd = innerWidth;
       this.Hd = innerHeight;
       this.canvas.width = Math.round(this.Wd * this.dpr);
       this.canvas.height = Math.round(this.Hd * this.dpr);
-      const avail = this.Hd - 84;
+      const avail = this.Hd - 130;
       this.R = Math.max(60, Math.min(this.Wd * (this.Wd < 600 ? 0.465 : 0.44), (avail - 30) / 2.5));
       this.gcx = this.Wd / 2;
       this.gcy = Math.max(this.R + 64, (avail - 2.5 * this.R) / 2 + this.R + 30);
@@ -1177,14 +2009,87 @@
       gr.addColorStop(1, "#3f0912");
       g.fillStyle = gr;
       g.fillRect(0, 0, Wd, Hd);
+      const floor = gcy + R * 1.5;
+      gr = g.createLinearGradient(0, 0, 0, floor);
+      gr.addColorStop(0, "#101433");
+      gr.addColorStop(0.45, "#344c80");
+      gr.addColorStop(0.71, "#e59a98");
+      gr.addColorStop(1, "#768ecc");
+      g.fillStyle = gr;
+      g.fillRect(0, 0, Wd, floor);
+      const mx = Wd * 0.81, my = floor * 0.24, moon = Math.min(Wd, floor) * 0.055;
+      const glow = g.createRadialGradient(mx, my, moon, mx, my, moon * 5);
+      glow.addColorStop(0, "#ffdf9b88");
+      glow.addColorStop(1, "#ffc99100");
+      g.fillStyle = glow;
+      g.fillRect(0, 0, Wd, floor);
+      g.fillStyle = "#fff2ce";
+      g.beginPath();
+      g.arc(mx, my, moon, 0, 7);
+      g.fill();
+      for (let i = 0; i < 240; i++) {
+        const x = i * 137.51 % Wd, y = (1 + Math.sin(i * 33)) * floor * 0.32;
+        g.fillRect(x, y, 1 + i % 2, 1 + i % 2);
+        if (!(i % 13)) {
+          g.fillRect(x - 4, y, 9, 1);
+          g.fillRect(x, y - 4, 1, 9);
+        }
+      }
+      for (let layer = 0; layer < 3; layer++) {
+        g.fillStyle = ["#756fa1", "#435680", "#213856"][layer];
+        g.beginPath();
+        g.moveTo(0, floor);
+        for (let x = 0; x < Wd + 50; x += 40)
+          g.lineTo(x, floor * (0.56 + layer * 0.106 + 0.079 * Math.sin(x * 0.02 + layer * 3) + 0.035 * Math.cos(x * 0.05)));
+        g.lineTo(Wd, floor);
+        g.fill();
+      }
+      for (let x = 0; x < Wd + 80; x += 78) {
+        const y = floor * (0.84 + 0.038 * Math.sin(x));
+        g.fillStyle = "#502c48";
+        g.fillRect(x - 29, y, 58, 64);
+        g.beginPath();
+        g.moveTo(x - 35, y);
+        g.lineTo(x, y - 32);
+        g.lineTo(x + 35, y);
+        g.fill();
+        g.strokeStyle = "#dfedff";
+        g.lineWidth = 7;
+        g.stroke();
+        g.fillStyle = "#ffcc78";
+        g.shadowColor = "#ff9d38";
+        g.shadowBlur = 12;
+        for (const dx of [-18, 8]) g.fillRect(x + dx, y + 12, 10, 16);
+        g.shadowBlur = 0;
+      }
+      g.fillStyle = "#aec8ed";
+      g.fillRect(0, floor * 0.92, Wd, floor * 0.08);
+      for (let x = 0; x < Wd + 50; x += 47) {
+        if (Math.cos(x) > 0.15) continue;
+        const h = floor * (0.16 + 0.19 * Math.abs(Math.sin(x)));
+        for (let j = 0; j < 4; j++) {
+          const y = floor - h + j * h * 0.19, w = h * (0.11 + j * 0.04);
+          g.beginPath();
+          g.moveTo(x - w, y + h * 0.37);
+          g.lineTo(x, y);
+          g.lineTo(x + w, y + h * 0.37);
+          g.fillStyle = "#102e42";
+          g.fill();
+          g.strokeStyle = "#93c6e4";
+          g.lineWidth = 3;
+          g.stroke();
+        }
+      }
       const fw = Math.max(46, Wd / 14);
       for (let x = -fw; x < Wd + fw; x += fw) {
         const f = g.createLinearGradient(x, 0, x + fw, 0);
         f.addColorStop(0, "rgba(0,0,0,0.16)");
         f.addColorStop(0.45, "rgba(255,120,130,0.05)");
         f.addColorStop(1, "rgba(0,0,0,0.16)");
-        g.fillStyle = f;
-        g.fillRect(x, 0, fw, Hd);
+        if (x < Wd * 0.045 || x > Wd * 0.9) {
+          g.fillStyle = f;
+          g.fillRect(x, 0, fw, Hd);
+        }
       }
       let seed = 7;
       const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
@@ -1582,63 +2487,93 @@
       g.restore();
       const svx = b.vx * Math.cos(th) - b.vy * Math.sin(th), svy = b.vx * Math.sin(th) + b.vy * Math.cos(th);
       const sp = Math.hypot(svx, svy) || 1, look = Math.min(1, sp / 40) * 0.45 * s, lx = svx / sp * look, ly = svy / sp * look;
-      const ey = v.blink > 0 ? 0.15 : 1;
-      for (const ex of [-1.05, 1.05]) {
-        g.fillStyle = "#fff";
-        g.beginPath();
-        g.ellipse(ex * s + lx * 0.5, -0.5 * s + ly * 0.5, 0.75 * s, 0.95 * s * ey, 0, 0, 7);
-        g.fill();
-        if (ey > 0.5) {
-          g.fillStyle = "#2a0a10";
-          g.beginPath();
-          g.arc(ex * s + lx, -0.4 * s + ly, 0.42 * s, 0, 7);
-          g.fill();
-        }
-      }
-      g.strokeStyle = "rgba(42,10,16,0.75)";
-      g.lineWidth = 0.35 * s;
-      g.beginPath();
-      g.arc(0, 0.6 * s, 0.7 * s, 0.15 * Math.PI, 0.85 * Math.PI);
-      g.stroke();
+      this.drawFace(v, s, lx, ly);
       g.fillStyle = "rgba(255,255,255,0.7)";
       g.beginPath();
       g.ellipse(-r * 0.42, -r * 0.5, r * 0.26, r * 0.16, -0.6, 0, 7);
       g.fill();
       g.restore();
     }
+    /** Eyes and mouth for Glimmer's current mood; (lx, ly) is where it is looking. */
+    drawFace(v, s, lx, ly) {
+      const g = this.ctx, ink = "#2a0a10", mood = v.mood;
+      g.lineCap = "round";
+      g.lineJoin = "round";
+      g.strokeStyle = ink;
+      g.lineWidth = 0.38 * s;
+      if (mood === "love") {
+        g.fillStyle = "rgba(255,150,170,0.75)";
+        for (const ex of [-1.75, 1.75]) {
+          g.beginPath();
+          g.ellipse(ex * s, 0.45 * s, 0.55 * s, 0.32 * s, 0, 0, 7);
+          g.fill();
+        }
+      }
+      for (const ex of [-1.05, 1.05]) {
+        const x = ex * s, y = -0.45 * s;
+        if (mood === "happy" || mood === "love") {
+          g.beginPath();
+          g.arc(x, y + 0.25 * s, 0.55 * s, 1.15 * Math.PI, 1.85 * Math.PI);
+          g.stroke();
+        } else if (mood === "ouch" || mood === "dizzy") {
+          const d = ex < 0 ? 1 : -1;
+          g.beginPath();
+          g.moveTo(x - 0.45 * s * d, y - 0.45 * s);
+          g.lineTo(x + 0.4 * s * d, y);
+          g.lineTo(x - 0.45 * s * d, y + 0.45 * s);
+          g.stroke();
+        } else if (mood === "sleepy") {
+          g.beginPath();
+          g.moveTo(x - 0.5 * s, y + 0.1 * s);
+          g.lineTo(x + 0.5 * s, y + 0.1 * s);
+          g.stroke();
+        } else {
+          const big = mood === "wow" || mood === "scared" ? 1.2 : 1, ey = v.blink > 0 && mood === "smile" ? 0.15 : 1;
+          g.fillStyle = "#fff";
+          g.beginPath();
+          g.ellipse(x + lx * 0.5, y + ly * 0.5, 0.75 * s * big, 0.95 * s * big * ey, 0, 0, 7);
+          g.fill();
+          if (ey > 0.5) {
+            g.fillStyle = ink;
+            g.beginPath();
+            g.arc(x + lx, y + 0.05 * s + ly, (mood === "scared" ? 0.28 : 0.42) * s, 0, 7);
+            g.fill();
+          }
+        }
+      }
+      const my = 0.75 * s, open = v.talk;
+      g.fillStyle = "#5a0f1c";
+      if (open > 0.05) {
+        g.beginPath();
+        g.ellipse(0, my + 0.1 * s, 0.55 * s, (0.15 + open * 0.45) * s, 0, 0, 7);
+        g.fill();
+      } else if (mood === "happy" || mood === "love") {
+        g.beginPath();
+        g.arc(0, my - 0.1 * s, 0.75 * s, 0, Math.PI);
+        g.closePath();
+        g.fill();
+      } else if (mood === "wow" || mood === "scared") {
+        g.beginPath();
+        g.ellipse(0, my + 0.15 * s, 0.38 * s, 0.5 * s, 0, 0, 7);
+        g.fill();
+      } else if (mood === "ouch" || mood === "dizzy") {
+        g.beginPath();
+        for (let k = 0; k <= 4; k++) g.lineTo((k / 4 - 0.5) * 1.5 * s, my + 0.1 * s + (k & 1 ? -0.22 : 0.22) * s);
+        g.stroke();
+      } else if (mood === "sleepy") {
+        g.beginPath();
+        g.moveTo(-0.3 * s, my + 0.15 * s);
+        g.lineTo(0.3 * s, my + 0.15 * s);
+        g.stroke();
+      } else {
+        g.strokeStyle = "rgba(42,10,16,0.75)";
+        g.lineWidth = 0.35 * s;
+        g.beginPath();
+        g.arc(0, 0.6 * s, 0.7 * s, 0.15 * Math.PI, 0.85 * Math.PI);
+        g.stroke();
+      }
+    }
   };
-
-  // src/game/storage.ts
-  var PROGRESS_KEY = "glimmer.v1";
-  var AUDIO_KEY = "glimmer.audio";
-  function read(key) {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "null");
-    } catch {
-      return null;
-    }
-  }
-  function write(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-    }
-  }
-  function loadProgress() {
-    const p = read(PROGRESS_KEY);
-    if (p && typeof p.unlocked === "number" && p.best && typeof p.best === "object") return { unlocked: p.unlocked, best: p.best };
-    return { unlocked: 1, best: {} };
-  }
-  function saveProgress(p) {
-    write(PROGRESS_KEY, p);
-  }
-  function loadAudioPrefs() {
-    const m = read(AUDIO_KEY);
-    return { muted: !!m?.muted, music: m?.music !== false };
-  }
-  function saveAudioPrefs(p) {
-    write(AUDIO_KEY, p);
-  }
 
   // src/game/main.ts
   var STEP = 1 / 60;
@@ -1666,16 +2601,28 @@
   };
   var input = { keyDir: 0, padDir: 0, omega: 0, targetTheta: 0, dragging: false, lastAng: 0 };
   function hintFor(i) {
-    const L = LEVELS[i];
-    if (!L) return "";
-    return coarsePointer && L.touchHint || L.hint;
+    const L2 = LEVELS[i];
+    if (!L2) return "";
+    return coarsePointer && L2.touchHint || L2.hint;
   }
-  function toast(msg, ms = 4e3) {
+  var toastIsHint = false;
+  function toast(msg, ms = 4e3, hint = false) {
     const t = $("toast");
-    t.textContent = msg;
+    if (typeof msg === "string") t.textContent = msg;
+    else t.replaceChildren(msg);
     t.classList.add("on");
     game.toastT = ms / 1e3;
+    toastIsHint = hint;
   }
+  var chat = new Chat({
+    sim,
+    renderer,
+    coarsePointer,
+    hint: () => hintFor(game.levelIndex),
+    par: () => LEVELS[game.levelIndex]?.par ?? 60,
+    toast: (content, ms) => toast(content, ms),
+    hintShowing: () => toastIsHint && game.toastT > 1
+  });
   function burst(x, y, n, colors, speed, life, size) {
     for (let i = 0; i < n; i++) {
       const a = Math.random() * 6.283, s = speed * (0.3 + Math.random());
@@ -1735,10 +2682,25 @@
         game.globeShake = 0.45;
         break;
     }
+    chat.event(e);
   }
+  var conversations = [
+    ["The wreath is dark. Did we forget to light it?", "Roll over every star. That will wake it up!"],
+    ["I swear there was a star under that drift.", "Give the globe a shake. Watch for a flash of gold."],
+    ["Those holly leaves look sharp.", "Flip the globe! A blanket of snow makes a safe bridge."],
+    ["That last bounce sent me flying!", "Aim before you hit the candy cane. Ice gives you very little grip."],
+    ["Can we eat our way through that gate?", "Save me a crumb! Get a running start and smash through."],
+    ["I can see a way out of the inner ring.", "Wait! Collect the stars in here first. We can't roll back in."],
+    ["That's enough snow to bury the whole village.", "Shake it loose, but leave some snow on the holly."],
+    ["One last wreath, Ivy. Ready?", "Together, Rose. Let's light up the valley!"]
+  ];
   function startLevel(i) {
     const level = LEVELS[i];
     if (!level) return;
+    const lines = conversations[i];
+    const retry = i === game.levelIndex && game.mode !== "menu";
+    $("roseLine").textContent = lines?.[0] ?? level.name;
+    $("ivyLine").textContent = lines?.[1] ?? hintFor(i);
     game.levelIndex = i;
     game.mode = "play";
     game.paused = false;
@@ -1748,8 +2710,9 @@
     sim.load(level, i + 1);
     input.targetTheta = 0;
     input.omega = 0;
+    chat.startLevel(i, lines, retry);
     showOverlay(null);
-    toast(hintFor(i), 7e3);
+    toast(hintFor(i), 7e3, true);
     snapshot();
   }
   function toMenu() {
@@ -1757,6 +2720,15 @@
     game.paused = false;
     sim.load(DEMO, 99);
     renderLevels();
+    const hello = chat.menuHello(), helloEl = $("hello");
+    helloEl.innerHTML = GLIMMER_ICON;
+    helloEl.append(hello.text);
+    if (hello.title) {
+      const f = document.createElement("small");
+      f.textContent = `${hello.hearts}  ${hello.title}`;
+      f.setAttribute("aria-label", `You and Glimmer are ${hello.title}`);
+      helloEl.append(f);
+    }
     showOverlay("oMenu");
     snapshot();
   }
@@ -1766,7 +2738,9 @@
       $("toast").classList.remove("on");
       game.toastT = 0;
     }
+    $(id === "oPause" ? "pauseChat" : "app").appendChild($("guides"));
     $("target").hidden = !!id;
+    chat.setVisible(!id && game.mode === "play");
     if (id === "oDone" || id === "oPause") {
       $(id === "oDone" ? "doneArt" : "pauseArt").setAttribute("src", "assets/globe-" + (game.levelIndex + 1) + ".svg");
     }
@@ -1784,9 +2758,9 @@
     const lit = LEVELS.filter((_, i) => progress.best[i] != null).length;
     $("collection").textContent = `${lit} of ${LEVELS.length} globes lit`;
     const current = Math.min(progress.unlocked - 1, LEVELS.length - 1);
-    $("levels").innerHTML = LEVELS.map((L, i) => {
+    $("levels").innerHTML = LEVELS.map((L2, i) => {
       const best = progress.best[i], locked = i >= progress.unlocked;
-      return `<button class="lv${i === current ? " cur" : ""}" data-i="${i}"${locked ? " disabled" : ""} aria-label="Globe ${i + 1}: ${L.name}"><img src="assets/globe-${i + 1}.svg" alt="" width="52" height="52"><b>${i + 1}</b><small>${L.name}</small>${best != null ? flakesHtml(rating(i, best)) : ""}</button>`;
+      return `<button class="lv${i === current ? " cur" : ""}" data-i="${i}"${locked ? " disabled" : ""} aria-label="Globe ${i + 1}: ${L2.name}"><img src="assets/globe-${i + 1}.svg" alt="" width="52" height="52"><b>${i + 1}</b><small>${L2.name}</small>${best != null ? flakesHtml(rating(i, best)) : ""}</button>`;
     }).join("");
     $("bPlay").textContent = progress.unlocked > 1 ? `Continue: globe ${Math.min(progress.unlocked, LEVELS.length)}` : "Play first globe";
   }
@@ -1805,6 +2779,7 @@
     $("doneBest").textContent = fmt(progress.best[i]);
     $("donePar").textContent = fmt(level.par);
     $("bNext").style.display = last2 ? "none" : "";
+    chat.done({ rating: rating(i, t), pops: sim.S.pops, first: prev == null, best: prev != null && t < prev, last: last2 });
     game.mode = "done";
     showOverlay("oDone");
     snapshot();
@@ -1835,19 +2810,29 @@
   var SHAKE_KEYS = /* @__PURE__ */ new Set([" ", "ArrowUp", "ArrowDown", "w", "W", "s", "S"]);
   var playing = () => game.mode === "play" && !game.paused;
   addEventListener("keydown", (e) => {
+    if (e.target instanceof HTMLInputElement) return;
     initAudio();
     const k = e.key;
     if (playing()) {
       if (LEFT_KEYS.has(k)) {
         input.keyDir = -1;
+        chat.noteInput();
         e.preventDefault();
       } else if (RIGHT_KEYS.has(k)) {
         input.keyDir = 1;
+        chat.noteInput();
         e.preventDefault();
       } else if (SHAKE_KEYS.has(k)) {
         if (!e.repeat) sim.shake();
+        chat.noteInput();
         e.preventDefault();
-      } else if (k === "r" || k === "R") startLevel(game.levelIndex);
+      } else if (k === "1" || k === "2" || k === "3") {
+        if (!e.repeat) chat.pickChip(Number(k) - 1);
+      } else if (k === "t" || k === "T" || k === "Enter" && document.activeElement === document.body) {
+        e.preventDefault();
+        chat.openTalk();
+      } else if (k === "c" || k === "C") chat.toggleQuiet();
+      else if (k === "r" || k === "R") startLevel(game.levelIndex);
       else if (k === "h" || k === "H") toast(hintFor(game.levelIndex), 6e3);
     }
     if (k === "Escape" || k === "p" || k === "P") setPause(!game.paused);
@@ -1870,6 +2855,7 @@
     initAudio();
     if (!playing()) return;
     input.dragging = true;
+    chat.noteInput();
     input.lastAng = pointerPolar(e).a;
     input.targetTheta = sim.S.theta;
     try {
@@ -1903,6 +2889,7 @@
       e.preventDefault();
       initAudio();
       input.padDir = dir;
+      chat.noteInput();
       el.classList.add("down");
       try {
         el.setPointerCapture(e.pointerId);
@@ -1920,6 +2907,7 @@
   $("pS").addEventListener("pointerdown", (e) => {
     e.preventDefault();
     initAudio();
+    chat.noteInput();
     if (playing()) sim.shake();
   });
   $("bPause").addEventListener("click", () => {
@@ -1994,6 +2982,12 @@
       sim.step(dt);
     } else if (game.mode === "play") {
       if (game.paused) return;
+      chat.update(dt);
+      if (chat.typing) {
+        input.keyDir = 0;
+        input.padDir = 0;
+        return;
+      }
       turnGlobe(dt);
       sim.step(dt);
       if (game.popIn > 0) {
@@ -2055,7 +3049,7 @@
       const label = n2 === 1 ? "\u2744  Finish the globe" : "\u2744".repeat(n2) + "  \xB7  " + fmt(Math.ceil((n2 === 3 ? par : par * 1.8) - t)) + " left";
       if (target.textContent !== label) target.textContent = label;
     }
-    renderer.render(game);
+    renderer.render({ ...game, mood: chat.mood, talk: chat.talk });
     requestAnimationFrame(frame);
   }
   function boot(data) {

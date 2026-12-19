@@ -1,6 +1,6 @@
 // Everything is synthesised with Web Audio: an original music-box waltz and the sound effects.
 
-export type SfxName = 'star' | 'open' | 'win' | 'die' | 'bump' | 'boing' | 'break' | 'shake' | 'click';
+export type SfxName = 'star' | 'open' | 'win' | 'die' | 'bump' | 'boing' | 'break' | 'shake' | 'click' | 'chirp' | 'send';
 
 interface Graph {
   ac: AudioContext;
@@ -145,5 +145,13 @@ export function sfx(name: SfxName, v = 0): void {
       for (let k = 0; k < 9; k++) bell(g, mtof(88 + [0, 3, 7, 10, 12][k % 5]!), t + Math.random() * 0.45, 0.05, g.sfx, 0.4);
       break;
     case 'click': tone(g, 1200, t, 0.06, 'sine', 0.08); break;
+    // A speaking blip; v is the voice's base pitch in Hz. Each blip wobbles a little so speech sounds alive.
+    case 'chirp': {
+      const f = v * (0.85 + Math.random() * 0.35);
+      const o = tone(g, f, t, 0.07, 'triangle', 0.045);
+      o.frequency.exponentialRampToValueAtTime(f * (Math.random() < 0.5 ? 1.25 : 0.8), t + 0.06);
+      break;
+    }
+    case 'send': tone(g, 660, t, 0.08, 'sine', 0.07); tone(g, 990, t + 0.06, 0.1, 'sine', 0.06); break;
   }
 }
