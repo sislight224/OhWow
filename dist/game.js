@@ -3220,6 +3220,24 @@
     }
   };
 
+  // src/game/gift.ts
+  var GIFT_URL = "https://lucky4u.vercel.app/support/";
+  function giftSeason(d = /* @__PURE__ */ new Date()) {
+    const m = d.getMonth(), day = d.getDate();
+    return m === 11 || m === 0 && day <= 6;
+  }
+  function initGift(onOpen) {
+    if (!giftSeason()) return;
+    const box = $("gift"), link = $("giftLink");
+    link.href = GIFT_URL;
+    link.addEventListener("click", onOpen);
+    box.hidden = false;
+    document.body.classList.add("gifting");
+  }
+  function setGiftWide(wide) {
+    $("gift").classList.toggle("wide", wide);
+  }
+
   // src/game/render.ts
   var px = (r, g, b) => (255 << 24 | b << 16 | g << 8 | r) >>> 0;
   var lerp = (a, b, t) => Math.round(a + (b - a) * t);
@@ -4182,6 +4200,7 @@
     }
     $("pads").style.display = id ? "none" : "flex";
     $("bPause").style.display = id ? "none" : "grid";
+    setGiftWide(!!id);
     if (id) $(id).querySelector(".btn")?.focus({ preventScroll: true });
   }
   var FLAKE = '<svg viewBox="0 0 24 24"><path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M9 4l3 2 3-2M9 20l3-2 3 2"/></svg>';
@@ -4548,6 +4567,9 @@
     renderer.layout();
     configureAudio(loadAudioPrefs());
     applySoundUi();
+    initGift(() => {
+      if (playing()) setPause(true);
+    });
     if (data.state === "play" && typeof data.levelIndex === "number" && data.levelIndex < progress.unlocked) startLevel(data.levelIndex);
     else toMenu();
     document.fonts?.ready.then(() => renderer.refreshBackground());

@@ -5,6 +5,7 @@ import { CHAPTERS, DEMO, LEVELS, rating } from '../levels';
 import * as audio from './audio';
 import { Chat, GLIMMER_ICON } from './chat';
 import { $, fmt, type HotData } from './dom';
+import { initGift, setGiftWide } from './gift';
 import { Renderer, type Mode, type Particle } from './render';
 import { loadAudioPrefs, loadProgress, saveAudioPrefs, saveProgress } from './storage';
 
@@ -200,6 +201,7 @@ function showOverlay(id: OverlayId | null): void {
   }
   $('pads').style.display = id ? 'none' : 'flex';
   $('bPause').style.display = id ? 'none' : 'grid';
+  setGiftWide(!!id);
   if (id) $(id).querySelector<HTMLElement>('.btn')?.focus({ preventScroll: true });
 }
 
@@ -516,6 +518,7 @@ function boot(data: HotData): void {
   renderer.layout();
   audio.configureAudio(loadAudioPrefs());
   applySoundUi();
+  initGift(() => { if (playing()) setPause(true); });
   if (data.state === 'play' && typeof data.levelIndex === 'number' && data.levelIndex < progress.unlocked) startLevel(data.levelIndex);
   else toMenu();
   document.fonts?.ready.then(() => renderer.refreshBackground());
